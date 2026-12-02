@@ -10,6 +10,7 @@ import { requireApiUser } from "../../../lib/apiAuth";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 
 const KINDS = ["sinistre", "reparation", "entretien", "autre"] as const;
+const STATUSES = ["ouvert", "en_cours", "ferme"] as const;
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -84,6 +85,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (insertError) throw insertError;
 
       return res.status(200).json({ ok: true, id: inserted.id });
+    }
+
+    if (req.method === "PATCH") {
+      const id = String(req.query.id || "");
+      const { status } = (req.body || {}) as { status?: string };
+      if (!id) return res.status(400).json({ error: "id requis." });
+      if (!status || !STATUSES.includes(status as any)) return res.status(400).json({ error: "Statut invalide." });
+
+      const { data: existing, error: existingError } = await supabaseAdmin
+        .from("property_events")
+        .select("id, user_id")
+        .eq("id", id)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (!existing || existing.user_id !== auth.userId) return res.status(404).json({ error: "Événement introuvable." });
+
+      const { error: updateError } = await supabaseAdmin
+        .from("property_events")
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (updateError) throw updateError;
+
+      return res.status(200).json({ ok: true });
     }
 
     if (req.method === "DELETE") {

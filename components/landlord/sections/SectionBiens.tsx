@@ -22,6 +22,7 @@ import {
   HomeIcon,
   HomeModernIcon,
   KeyIcon,
+  PaperClipIcon,
   PencilIcon,
   PlusIcon,
   TrashIcon,
@@ -452,11 +453,22 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     receiptId?: string;
     eventId?: string;
     description?: string;
+    status?: string;
+    attachments?: { id: string; fileName: string; mimeType: string | null }[];
   };
+  const EVENT_STATUS_STEPS: { value: string; label: string }[] = [
+    { value: "ouvert", label: "Ouvert" },
+    { value: "en_cours", label: "En cours" },
+    { value: "ferme", label: "Fermé" },
+  ];
   const [historyPanel, setHistoryPanel] = useState<{ propertyId: string; lotId: string | null; label: string } | null>(null);
   const [historyPanelVisible, setHistoryPanelVisible] = useState(false);
   const [historyById, setHistoryById] = useState<Map<string, HistoryEvent[] | "loading" | "error">>(new Map());
   const [receiptDownload, setReceiptDownload] = useState<Map<string, "loading" | "error">>(new Map());
+  const [updatingEventStatusId, setUpdatingEventStatusId] = useState<string | null>(null);
+  const [attachmentUploadingEventId, setAttachmentUploadingEventId] = useState<string | null>(null);
+  const [attachmentDownload, setAttachmentDownload] = useState<Map<string, "loading" | "error">>(new Map());
+  const [attachmentError, setAttachmentError] = useState<Map<string, string>>(new Map());
 
   const fetchHistory = async (propertyId: string, lotId: string | null) => {
     const key = lotId || propertyId;
@@ -580,6 +592,114 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
       setEventFormError(e?.message || "Erreur lors de l'enregistrement.");
     } finally {
       setEventFormSubmitting(false);
+    }
+  };
+
+  const updateEventStatus = async (eventId: string, status: string) => {
+    if (!historyPanel) return;
+    setUpdatingEventStatusId(eventId);
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch(`/api/landlord/property-events?id=${encodeURIComponent(eventId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Mise à jour impossible.");
+      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+    } catch (e: any) {
+      window.alert(e?.message || "Mise à jour impossible.");
+    } finally {
+      setUpdatingEventStatusId(null);
+    }
+  };
+
+  const uploadEventAttachment = async (eventId: string, file: File) => {
+    if (!historyPanel) return;
+    setAttachmentError((prev) => {
+      const next = new Map(prev);
+      next.delete(eventId);
+      return next;
+    });
+    if (file.size > 10 * 1024 * 1024) {
+      setAttachmentError((prev) => new Map(prev).set(eventId, "Fichier > 10 Mo refusé."));
+      return;
+    }
+    setAttachmentUploadingEventId(eventId);
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      if (!userId) throw new Error("userId manquant.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error("Session expirée.");
+      const safeName = file.name.replace(/[^\w.\-]+/g, "_");
+      const path = `${userId}/${eventId}/${Date.now()}-${safeName}`;
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+      await xhrUploadDirect(supabaseUrl, "property-event-documents", path, accessToken, anonKey, file, () => {}, false);
+      const { error: insErr } = await supabase.from("property_event_documents").insert({
+        user_id: userId,
+        event_id: eventId,
+        storage_bucket: "property-event-documents",
+        storage_path: path,
+        file_name: file.name,
+        mime_type: file.type || null,
+        size_bytes: file.size,
+      });
+      if (insErr) throw insErr;
+      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+    } catch (e: any) {
+      setAttachmentError((prev) => new Map(prev).set(eventId, e?.message || "Erreur d'envoi."));
+    } finally {
+      setAttachmentUploadingEventId(null);
+    }
+  };
+
+  const downloadEventAttachment = async (documentId: string) => {
+    setAttachmentDownload((prev) => new Map(prev).set(documentId, "loading"));
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch("/api/landlord/property-event-document-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ documentId }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json?.signedUrl) throw new Error(json?.error || "Téléchargement impossible.");
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+      setAttachmentDownload((prev) => {
+        const next = new Map(prev);
+        next.delete(documentId);
+        return next;
+      });
+    } catch (e: any) {
+      setAttachmentDownload((prev) => new Map(prev).set(documentId, "error"));
+    }
+  };
+
+  const deleteEventAttachment = async (documentId: string) => {
+    if (!historyPanel) return;
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch(`/api/landlord/property-event-document-url?documentId=${encodeURIComponent(documentId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Suppression impossible.");
+      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+    } catch (e: any) {
+      window.alert(e?.message || "Suppression impossible.");
     }
   };
 
@@ -2442,6 +2562,95 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                           <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{formatDateFR(ev.date)}</p>
                           <p className="mt-0.5 text-sm text-slate-800">{ev.text}</p>
                           {ev.description ? <p className="mt-0.5 text-xs text-slate-500">{ev.description}</p> : null}
+                          {ev.source === "event" && ev.eventId ? (
+                            <div className="mt-1.5 flex items-center" onClick={(e) => e.stopPropagation()}>
+                              {EVENT_STATUS_STEPS.map((step, idx) => {
+                                const currentIdx = EVENT_STATUS_STEPS.findIndex((s) => s.value === (ev.status || "ouvert"));
+                                const reached = idx <= currentIdx;
+                                const isCurrent = idx === currentIdx;
+                                return (
+                                  <React.Fragment key={step.value}>
+                                    {idx > 0 ? <span className={cx("h-px w-3", reached ? "bg-violet-400" : "bg-slate-200")} /> : null}
+                                    <button
+                                      type="button"
+                                      onClick={() => updateEventStatus(ev.eventId!, step.value)}
+                                      disabled={updatingEventStatusId === ev.eventId}
+                                      className={cx(
+                                        "rounded-full px-2 py-0.5 text-[0.65rem] font-semibold transition",
+                                        isCurrent
+                                          ? "bg-violet-600 text-white"
+                                          : reached
+                                          ? "bg-violet-100 text-violet-700 hover:bg-violet-200"
+                                          : "bg-slate-100 text-slate-400 hover:bg-slate-200"
+                                      )}
+                                    >
+                                      {step.label}
+                                    </button>
+                                  </React.Fragment>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+                          {ev.source === "event" && ev.eventId ? (
+                            <div className="mt-1.5 space-y-1" onClick={(e) => e.stopPropagation()}>
+                              {(ev.attachments || []).map((doc) => {
+                                const docDlState = attachmentDownload.get(doc.id);
+                                return (
+                                  <div key={doc.id} className="flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => downloadEventAttachment(doc.id)}
+                                      disabled={docDlState === "loading"}
+                                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-slate-700 transition hover:text-violet-700"
+                                    >
+                                      <PaperClipIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                      <span className="truncate">{doc.fileName}</span>
+                                      {docDlState === "loading" ? (
+                                        <ArrowPathIcon className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+                                      ) : null}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (window.confirm("Supprimer ce fichier ?")) deleteEventAttachment(doc.id);
+                                      }}
+                                      aria-label="Supprimer le fichier"
+                                      className="shrink-0 text-slate-300 transition hover:text-red-600"
+                                    >
+                                      <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                              <label className="inline-flex cursor-pointer items-center gap-1 text-[0.7rem] font-semibold text-violet-600 transition hover:text-violet-700">
+                                {attachmentUploadingEventId === ev.eventId ? (
+                                  <>
+                                    <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                    Envoi…
+                                  </>
+                                ) : (
+                                  <>
+                                    <PaperClipIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Joindre un fichier
+                                  </>
+                                )}
+                                <input
+                                  type="file"
+                                  className="hidden"
+                                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                  disabled={attachmentUploadingEventId === ev.eventId}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = "";
+                                    if (file) uploadEventAttachment(ev.eventId!, file);
+                                  }}
+                                />
+                              </label>
+                              {attachmentError.get(ev.eventId) ? (
+                                <p className="text-[0.7rem] text-red-600">{attachmentError.get(ev.eventId)}</p>
+                              ) : null}
+                            </div>
+                          ) : null}
                           {dlState === "error" ? (
                             <p className="mt-0.5 text-xs text-red-600">Téléchargement impossible — réessaie.</p>
                           ) : null}

@@ -245,14 +245,14 @@ Repéré dans `SectionBaux.tsx` (commentaire explicite citant un incident déjà
 
 ## `rent_payments`
 
-Colonnes connues : `lease_id`, `period_start`, `total_amount`, `paid_at`.
+Colonnes connues : `lease_id`, `period_start`, `period_end`, `total_amount`, `paid_at`.
 
 ### Consommateurs connus
 
 - `components/landlord/sections/SectionQuittances.tsx` → génération/confirmation de quittance (écriture de `paid_at`)
 - `lib/rentPaymentFinance.ts` → `syncReceiptsToTransactions()` (réplication partielle vers `transactions`, voir l'entrée ci-dessous et ses 3 incidents de double comptage)
 - Assistant Loky (`list_rent_payments`, voir [docs/05-assistant-loky.md](05-assistant-loky.md))
-- `pages/api/landlord/property-history.ts` → lecture seule (`paid_at` non nul uniquement), voir [docs/02c-biens.md](02c-biens.md)
+- `pages/api/landlord/property-history.ts` → lecture seule (`paid_at` non nul uniquement) ; matche aussi chaque paiement à sa ligne `transactions` miroir via `lease_id` + `period_end === transactions.occurred_at` pour fusionner les deux en une seule ligne d'historique (✅ doublon corrigé le 2026-12-02, voir [docs/02c-biens.md](02c-biens.md))
 
 ---
 
@@ -283,7 +283,7 @@ Colonnes connues : `id`, `lease_id`, `pdf_url` (format strict `rent-receipts-pdf
 
 ## `property_events` (déclaration manuelle d'événements de suivi — sinistre/réparation/entretien/autre)
 
-Colonnes connues : `id`, `user_id`, `property_id`, `lot_id` (nullable), `kind` ∈ `sinistre`/`reparation`/`entretien`/`autre`, `title`, `description` (nullable), `occurred_at`, `transaction_id` (nullable, lien optionnel vers `transactions`). Migration `20261202150000_property_events.sql`, appliquée directement via psql (pas via `db push`, cf. [feedback_supabase_migration_ledger_desync]).
+Colonnes connues : `id`, `user_id`, `property_id`, `lot_id` (nullable), `kind` ∈ `sinistre`/`reparation`/`entretien`/`autre`, `title`, `description` (nullable), `occurred_at`, `transaction_id` (nullable, lien optionnel vers `transactions`), `status` ∈ `ouvert`/`en_cours`/`ferme` (défaut `ouvert`, ajouté par `20261203100000_property_events_status.sql` — même statut pour tous les `kind`, pas de logique différenciée). Migrations `20261202150000_property_events.sql` + `20261203100000_property_events_status.sql`, appliquées directement via psql (pas via `db push`, cf. [feedback_supabase_migration_ledger_desync]).
 
 ### Aucune valeur légale ou contractuelle
 
@@ -295,13 +295,33 @@ La policy `property_events_manage_own` vérifie que la transaction liée (si fou
 
 ### Consommateurs connus
 
-- `pages/api/landlord/property-events.ts` → création (`POST`) et suppression (`DELETE`), avec vérification d'appartenance du bien/lot/transaction liée
+- `pages/api/landlord/property-events.ts` → création (`POST`), mise à jour du statut (`PATCH`), suppression (`DELETE`), avec vérification d'appartenance (bien/lot/transaction liée pour `POST`, propriétaire de la ligne pour `PATCH`/`DELETE`)
 - `pages/api/landlord/property-history.ts` → lecture seule, fusionnée avec les 4 autres sources du fil chronologique (source `"event"`)
 - `components/landlord/sections/SectionBiens.tsx` → formulaire de déclaration dans le panneau historique d'un bien (contexte bien/lot déjà connu)
 - `components/landlord/DashboardShell.tsx` → second formulaire autonome, déclenché par une pastille flottante visible sur tout le cockpit (propre sélecteur bien/lot, pas de contexte préexistant) — état et JSX **dupliqués volontairement** avec `SectionBiens.tsx`, pas partagés entre les deux composants
 - `lib/landlord/assistantTools.ts` → outil `declare_property_event` (voir [docs/05-assistant-loky.md](05-assistant-loky.md)), appelle `pages/api/landlord/property-events.ts` via `callInternalApi` plutôt que d'écrire directement, pour ne pas dupliquer la validation déjà faite côté route
 
 Voir [docs/02c-biens.md](02c-biens.md) pour le détail fonctionnel complet (UI, décisions de design successives sur l'emplacement du bouton).
+
+---
+
+## `property_event_documents` (pièce jointe libre sur un événement déclaré)
+
+Colonnes connues : `id`, `user_id`, `event_id` (FK `property_events`, cascade), `storage_bucket` (défaut `property-event-documents`), `storage_path`, `file_name`, `mime_type`, `size_bytes` (≤ 10 Mo). Migration `20261204093000_property_event_documents.sql`, bucket de storage privé dédié créé dans la même migration (pdf/jpeg/png/webp uniquement).
+
+### Indépendant de `transaction_id`
+
+Un document peut être attaché même si l'événement n'est lié à aucune écriture Finance — les deux mécanismes (lien `transaction_id`, pièces jointes) sont cumulables et indépendants l'un de l'autre.
+
+### RLS : vérifie l'événement parent, pas seulement la ligne
+
+Même garde-fou que `property_events.transaction_id` et que `transaction_documents` : la policy `pevt_docs_manage_own` vérifie que `event_id` appartient bien à un `property_events` du même `user_id`, en plus du check sur la ligne elle-même. Le bucket de storage a ses propres policies (`(storage.foldername(name))[1] = auth.uid()::text`) qui autoriseraient une signature d'URL côté client — **volontairement pas utilisées ainsi** : toute génération d'URL signée de ce bucket passe par `pages/api/landlord/property-event-document-url.ts` (service role + vérification explicite en code), pour rester cohérent avec le reste du produit (`rent_receipts`/`signed-url.ts`).
+
+### Consommateurs connus
+
+- `components/landlord/sections/SectionBiens.tsx` → upload/liste/suppression dans le panneau historique (upload et suppression de la ligne en direct côté client comme `property_photos`, mais la suppression du fichier de storage et la signature d'URL passent par la route serveur)
+- `pages/api/landlord/property-event-document-url.ts` → `POST` signe une URL de téléchargement (10 min), `DELETE ?documentId=` supprime le fichier de storage ET la ligne
+- `pages/api/landlord/property-history.ts` → lecture seule, inclut un résumé (`id`/`fileName`/`mimeType`) par événement dans le fil chronologique
 
 ---
 
