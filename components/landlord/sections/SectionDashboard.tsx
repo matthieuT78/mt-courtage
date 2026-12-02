@@ -12,7 +12,7 @@ import { getLeasePaymentDueDate } from "../../../lib/rentSchedule";
 import { isActivePropertyLike } from "../../../lib/landlord/archiveFilters";
 import { isLmnpItemCompliant, lotRequiresLmnpInventory, propertyRequiresLmnpInventory } from "../../../lib/landlord/lmnpInventory";
 import { computeOnboardingStatus } from "../../../lib/landlord/onboardingStatus";
-import { computeLeaseWatchInfo } from "../../../lib/landlord/leaseRenewal";
+import { computeLeaseWatchInfo, isLeaseActiveOn } from "../../../lib/landlord/leaseRenewal";
 import { isReceivedIncome as isReceivedIncomeTransaction, isRecurringFlow as isRecurringFlowTransaction } from "../../../lib/landlord/performanceCalc";
 import { DONNEES_IMMO_FALLBACK } from "../../../lib/donnees-reference";
 import type { Plan } from "../../../lib/permissions";
@@ -96,12 +96,12 @@ function isLeaseUsable(lease: Lease) {
   return status !== "draft" && status !== "archived";
 }
 
+// Consolidé le 2026-12-02 dans lib/landlord/leaseRenewal.ts (isLeaseActiveOn) —
+// cette fonction était dupliquée verbatim dans SectionBiens.tsx avec le même
+// bug de reconduction tacite, corrigé une fois dans chaque copie avant d'être
+// fusionné en une seule source.
 function isLeaseCurrent(lease: Lease, now: Date) {
-  if (String(lease?.status || "").toLowerCase() !== "active") return false;
-  const start = normalizeDate(lease?.start_date);
-  const end = normalizeDate(lease?.end_date);
-  if (!start || start.getTime() > now.getTime()) return false;
-  return !end || end.getTime() >= now.getTime();
+  return isLeaseActiveOn(lease, now);
 }
 
 function occupancyDaysForWindow(leases: Lease[], windowStart: Date, windowEnd: Date) {

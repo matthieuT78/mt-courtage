@@ -1,0 +1,62 @@
+# Authentification & onboarding
+
+> Entités partagées utilisées dans cette section — voir [docs/00-data-model.md](00-data-model.md) pour les invariants détaillés et la liste complète des consommateurs : `properties` (status), `tenants` (archived_at), `leases` (status), `property_finance`, `profiles`. Toute modification de ces entités doit être vérifiée contre les deux fichiers, pas seulement celui-ci.
+
+## Deux populations d'utilisateurs, deux clients Supabase distincts
+
+- **Bailleurs** : client `supabase` (`lib/supabaseClient.ts`).
+- **Locataires** : client séparé `supabaseTenant` (`lib/supabaseTenantClient.ts`).
+
+Les deux passent par la même page `pages/mon-compte/index.tsx` (onglets "bailleur" / "locataire", type `Role = "bailleur" | "locataire"`), mais s'authentifient contre deux realms Supabase distincts — c'est voulu, pour isoler les données et les permissions des deux profils plutôt que de gérer ça uniquement via des rôles sur une table unique.
+
+`pages/auth.tsx` n'est qu'un redirecteur legacy vers `/mon-compte` (conserve `mode` et `redirect` en query). Ne pas ajouter de logique dedans.
+
+## Méthodes de connexion (bailleur)
+
+- Email + mot de passe (`signInWithPassword`)
+- Google OAuth (`signInWithOAuth({ provider: "google" })`), redirige vers `/auth/callback`
+- Inscription par email (`signUp`)
+- Mot de passe oublié : mode `forgot` sur la même page
+
+`pages/auth/callback.tsx` attend l'événement `SIGNED_IN` de `supabase.auth.onAuthStateChange`, avec un fallback de 5s qui vérifie la session manuellement si l'event ne part pas. Redirige vers `?redirect=` (si chemin interne) ou `/espace-bailleur` par défaut ; vers `/mon-compte` si pas de session.
+
+## Sécurité de la redirection
+
+`safeRedirect()` dans `pages/mon-compte/index.tsx` n'autorise qu'un chemin interne commençant par `/`, et bloque explicitement `/mon-compte` lui-même pour éviter une boucle de redirection. Toujours passer par cette fonction pour tout nouveau point d'entrée avec `redirect=`.
+
+## Onboarding bailleur : source unique de vérité
+
+`lib/landlord/onboardingStatus.ts` → `computeOnboardingStatus()` est **la** fonction qui décide où en est un bailleur dans sa mise en route. Elle est utilisée à la fois par :
+- la checklist du cockpit (`SectionDashboard`)
+- l'assistant de mise en route obligatoire (`components/landlord/onboarding/OnboardingWizard.tsx`, affiché depuis `pages/espace-bailleur.tsx`)
+
+**Ne jamais dupliquer cette logique ailleurs** — c'était explicitement un point d'attention au moment de sa création (éviter deux définitions divergentes de "c'est fait").
+
+5 étapes suivies : `profil`, `biens`, `locataires`, `baux`, `finance`. Chacune a un `done: boolean` indépendant.
+
+Points non-évidents :
+- **Une seule location active suffit** à valider l'étape `baux` (`leaseWorkflowReady = hasLease`) — ce n'est pas un objectif "100% du parc loué". Un bailleur avec plusieurs biens dont certains sont volontairement vacants ne doit pas voir l'onboarding bloqué indéfiniment.
+- `mandatoryStepsComplete` = profil + biens + locataires + baux, **sans** Finance. C'est ce booléen (pas `percent === 100`) qui détermine si le wizard obligatoire doit s'afficher (`pages/espace-bailleur.tsx`) — Finance reste une étape "bonus" affichée dans la checklist mais non bloquante.
+- Les biens/locataires archivés (`status === "archived"`, `archived_at`) sont exclus du calcul — un bailleur ne doit pas être renvoyé en onboarding parce qu'il a archivé son seul bien.
+- `hasFinanceSetup()` exige à la fois un prix d'achat ET (taux de crédit OU montant de crédit) > 0 — un bien payé comptant doit quand même renseigner un prix d'achat pour valider l'étape.
+- Si une agence gère le bail/EDL pour un bien (`delegated_services` contient `bail_edl`), le libellé de l'étape change pour préciser que la location doit quand même être renseignée côté finance même si le bail lui-même est géré ailleurs.
+
+## Fichiers clés
+
+| Fichier | Rôle |
+|---|---|
+| `pages/mon-compte/index.tsx` | Page login/register bailleur + locataire |
+| `pages/mon-compte/securite.tsx` | Changement mot de passe (ré-auth avant modification) |
+| `pages/auth.tsx` | Redirecteur legacy vers `/mon-compte` |
+| `pages/auth/callback.tsx` | Callback OAuth Google |
+| `lib/supabaseClient.ts` | Client Supabase bailleur |
+| `lib/supabaseTenantClient.ts` | Client Supabase locataire |
+| `lib/authUtils.ts` | `signOutAll()` — déconnexion des deux clients |
+| `lib/landlord/onboardingStatus.ts` | Calcul de l'état d'onboarding bailleur |
+| `lib/landlord/profileCompletion.ts` | `isLandlordProfileComplete()` — nom + adresse minimale |
+| `components/landlord/onboarding/OnboardingWizard.tsx` | Assistant de mise en route obligatoire (1466 lignes) |
+| `pages/espace-bailleur.tsx` | Déclenche l'affichage du wizard selon `mandatoryStepsComplete` |
+
+## Décisions produit à connaître
+
+- Le wizard structuré a été **gardé volontairement** plutôt que de passer à un onboarding 100% piloté par l'assistant IA Loky — fiabilité jugée plus importante que le coût marginal (déjà négligeable) de maintenir les deux.

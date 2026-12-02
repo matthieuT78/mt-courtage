@@ -1,0 +1,34 @@
+# Cockpit bailleur — onglet Finance (+ sous-onglet Déclaration)
+
+> Entités partagées utilisées dans cette section — voir [docs/00-data-model.md](00-data-model.md) : `transactions` (le module `performanceCalc.ts`, né de 3 incidents réels — lecture obligatoire avant tout calcul de revenu/dépense), `leases` (`getLeaseRentPeriod()`, maintenant corrigé pour la reconduction tacite), `properties` (`isActivePropertyLike`, correctement utilisé ici).
+
+`components/landlord/sections/SectionFinance.tsx` (4268 lignes) + `SectionDeclaration.tsx` (1496 lignes, embarqué comme sous-onglet).
+
+## Un seul onglet nav, deux vues internes
+
+`navigateDeep(..., { financeTab: "finance" | "declaration" })` (cf. [docs/02-espace-bailleur-shell.md](02-espace-bailleur-shell.md)) permet de cibler directement l'un des deux. `SectionDeclaration` n'est **pas** un onglet séparé dans `navigation.ts` — c'est un composant importé et monté conditionnellement à l'intérieur de `SectionFinance.tsx` selon un state local `FinanceTab`. Ça répond à une question laissée ouverte dans la doc du shell.
+
+## Grand livre (`transactions`) : voir `00-data-model.md` avant de toucher à un calcul
+
+Le point le plus important de cette section n'est pas dans `SectionFinance.tsx` lui-même mais dans `lib/landlord/performanceCalc.ts`, partagé avec Performance et le Dashboard. Trois bugs réels déjà corrigés y sont documentés en commentaire (double comptage loyer agence, ratio charges/loyer gonflé, caution comptée comme revenu) — toute nouvelle fonctionnalité financière doit passer par ses fonctions plutôt que sommer `transactions` à la main.
+
+## Amortissement de prêt (`lib/landlord/loanAmortization.ts`)
+
+Calcule un vrai tableau d'amortissement mois par mois (montant, taux, durée, différé partiel/total) plutôt que de faire saisir une mensualité/intérêts fixes à la main. Raison explicite dans le code : la part d'intérêts d'une mensualité diminue mécaniquement chaque mois même à taux fixe — un montant d'intérêts statique serait faux dès la 2e année, **ce qui fausserait directement la déduction LMNP réel** (régime fiscal dont dépend `SectionDeclaration.tsx`). Seule source de vérité pour ce calcul — ne pas réimplémenter un calcul d'intérêts simplifié ailleurs.
+
+## `SectionDeclaration.tsx` : les régimes fiscaux gérés
+
+5 régimes (`Regime` type) : `lmnp_micro`, `lmnp_reel`, `nu_micro`, `nu_reel`, `pinel`. Dérivés de `property_finance.tax_regime` par bien, groupés en catégories fiscales (`fiscalGroups.lmnp`/`nu`/`pinel`). `isReal`/`isMicro` dérivés du suffixe du régime (`_reel`/`_micro`).
+
+Seuils d'abattement 2026 codés en dur (commentaire explicite dans le fichier) : meublé de tourisme non classé → abattement 30 %, seuil 15 000 € ; meublé de tourisme classé → abattement 50 %. **Ces seuils sont fixés par la loi de finances et réévalués chaque année** — à vérifier/mettre à jour à chaque nouvelle loi de finances, ne pas supposer qu'ils restent valables d'une année sur l'autre (cf. l'article invité rédigé pour Corentin/Indy sur ce même sujet, où ces chiffres ont été volontairement omis faute de certitude sur leur validité 2026 au moment de la rédaction — ils sont confirmés ici dans le code de l'app).
+
+`FURNISHED_LEASE_KINDS` (`lib/landlord/lmnpInventory.ts`) = `furnished_primary`, `furnished_student`, `mobility` — ce sont les `lease_kind` qui comptent comme "meublé" pour la LMNP. `empty_primary`/`professional` n'en font pas partie (location nue / bail professionnel, hors LMNP par définition).
+
+## Fichiers liés
+
+| Fichier | Rôle |
+|---|---|
+| `lib/landlord/performanceCalc.ts` | classification revenu/dépense, partagée Finance/Performance/Dashboard (voir `00-data-model.md`) |
+| `lib/landlord/loanAmortization.ts` | tableau d'amortissement de prêt, seule source de vérité |
+| `lib/landlord/lmnpInventory.ts` | `FURNISHED_LEASE_KINDS` et logique de conformité d'inventaire LMNP |
+| `lib/rentPaymentFinance.ts` | écriture dans `transactions` depuis les paiements/quittances |

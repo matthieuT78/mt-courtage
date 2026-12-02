@@ -21,6 +21,7 @@ import type { Lease, Property, PropertyLot, RentPayment } from "../../../lib/lan
 import { SectionTitle, formatEuro } from "../UiBits";
 import { isActivePropertyLike, isSelectableLeaseLike } from "../../../lib/landlord/archiveFilters";
 import { computeLoanAmortization } from "../../../lib/landlord/loanAmortization";
+import { isLeaseActiveOn } from "../../../lib/landlord/leaseRenewal";
 import {
   computeExpenseMonthly,
   computeLedgerIncome,
@@ -748,6 +749,11 @@ function computeOccupancySignals(leases: Lease[], propertyId: string) {
       start: normalizeDate(lease.start_date),
       end: normalizeDate(lease.end_date),
       status: String((lease as any).status || "active").toLowerCase(),
+      // Consolidé le 2026-12-02 dans lib/landlord/leaseRenewal.ts
+      // (isLeaseActiveOn) — sans ça, un bail toujours actif en reconduction
+      // tacite finissait par être compté comme vacant ci-dessous dès que sa
+      // date de fin d'origine (jamais avancée) était dépassée.
+      activeNow: isLeaseActiveOn(lease, now),
     }))
     .filter((lease) => lease.start)
     .sort((a, b) => (a.start?.getTime() || 0) - (b.start?.getTime() || 0));
@@ -759,10 +765,13 @@ function computeOccupancySignals(leases: Lease[], propertyId: string) {
       const gapStart = lastEnd > since ? lastEnd : since;
       if (lease.start > gapStart) vacancyDays12m += daysBetween(gapStart, lease.start);
     }
-    if (lease.end && (!lastEnd || lease.end > lastEnd)) lastEnd = lease.end;
+    if (lease.activeNow) lastEnd = now;
+    else if (lease.end && (!lastEnd || lease.end > lastEnd)) lastEnd = lease.end;
   }
 
-  const hasActiveLease = rows.some((lease) => lease.status !== "archived" && lease.status !== "terminated" && (!lease.end || lease.end >= now));
+  const hasActiveLease = rows.some(
+    (lease) => lease.status !== "archived" && lease.status !== "ended" && (lease.activeNow || !lease.end || lease.end >= now)
+  );
   if (!hasActiveLease && lastEnd && lastEnd > since && lastEnd < now) vacancyDays12m += daysBetween(lastEnd, now);
 
   const turnover12m = rows.filter((lease) => lease.start && lease.start >= since).length;

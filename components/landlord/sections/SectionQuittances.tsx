@@ -195,20 +195,16 @@ function canSnoozeReceiptTask(row: any) {
   return row?.payStatus === "paid" && !row?.sent && !row?.closedByDeposit;
 }
 
-function dateOnlyTime(v?: string | null) {
-  if (!v) return 0;
-  const d = new Date(v.slice(0, 10));
-  return Number.isNaN(d.getTime()) ? 0 : d.getTime();
-}
-
 function isLeaseExpectedForMonth(lease: Lease, yyyymm: string) {
-  const { start, end } = monthStartEnd(yyyymm);
   const status = String((lease as any).status || "").toLowerCase();
   if (["draft", "inactive", "deleted"].includes(status)) return false;
   // archived/ended: only show for months within their active period (never future alerts)
   if ((status === "archived" || status === "ended") && !lease.end_date) return false;
-  if (lease.start_date && dateOnlyTime(lease.start_date) > end.getTime()) return false;
-  if (lease.end_date && dateOnlyTime(lease.end_date) < start.getTime()) return false;
+  // Fenêtre de dates (bornes du bail + reconduction tacite) déléguée à
+  // getLeaseRentPeriod() — consolidé le 2026-12-02 : même logique que la
+  // génération des quittances elle-même, pour ne plus la dupliquer ici avec
+  // le même risque d'oublier la reconduction tacite.
+  if (!getLeaseRentPeriod(lease, yyyymm)) return false;
   // respect tracking start date set at import for existing leases
   if (lease.tracking_from_date && yyyymm < lease.tracking_from_date.slice(0, 7)) return false;
   return ["active", "ended", "archived"].includes(status) || (!status && !!lease.start_date);

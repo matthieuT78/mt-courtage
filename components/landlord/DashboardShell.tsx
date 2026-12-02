@@ -6,11 +6,13 @@ import AppFooter from "../AppFooter";
 import {
   MoonIcon,
   SunIcon,
+  WrenchScrewdriverIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { LockedPremiumSection, StatCard, type LockedSectionConfig } from "./LockedPremiumSection";
 import { SidebarNav, LandlordSectionKey, type SearchItem } from "./SidebarNav";
 import { supabase } from "../../lib/supabaseClient";
+import { isActivePropertyLike } from "../../lib/landlord/archiveFilters";
 import {
   DEFAULT_LANDLORD_NAV_ORDER,
   LANDLORD_NAV_ITEMS,
@@ -45,6 +47,7 @@ function MobileBottomNav({
   setMoreOpen,
   navOrder,
   onContactClick,
+  onDeclareEventClick,
 }: {
   active: LandlordSectionKey;
   onChange: (k: LandlordSectionKey) => void;
@@ -52,6 +55,7 @@ function MobileBottomNav({
   setMoreOpen: (open: boolean) => void;
   navOrder: LandlordSectionKey[];
   onContactClick?: () => void;
+  onDeclareEventClick?: () => void;
 }) {
   const orderedItems = getLandlordNavItems(navOrder);
   const items = orderedItems.slice(0, 4);
@@ -113,6 +117,16 @@ function MobileBottomNav({
               </button>
             );
           })}
+          {onDeclareEventClick && (
+            <button
+              type="button"
+              onClick={() => { setMoreOpen(false); onDeclareEventClick(); }}
+              className="flex min-h-[78px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 px-2 text-center text-[0.72rem] font-semibold text-slate-700 transition hover:bg-slate-100"
+            >
+              <WrenchScrewdriverIcon className="h-5 w-5 text-violet-600" aria-hidden="true" />
+              <span className="leading-tight">Événement</span>
+            </button>
+          )}
           {onContactClick && (
             <button
               type="button"
@@ -244,6 +258,94 @@ export function DashboardShell(props: any) {
 
   const properties = Array.isArray(props?.properties) ? props.properties : [];
   const propertyLots = Array.isArray(props?.propertyLots) ? props.propertyLots : [];
+
+  // "Déclarer un événement" — pastille flottante séparée du bouton Loky,
+  // visible sur tout le cockpit bailleur (pas une section précise) puisque
+  // dupliquée ici plutôt que dans SectionDashboard.tsx. Voir docs/02c-biens.md
+  // pour le détail de la fonctionnalité elle-même (même écriture que le
+  // formulaire du panneau historique d'un bien dans SectionBiens.tsx).
+  const EVENT_KIND_OPTIONS: { value: string; label: string }[] = [
+    { value: "sinistre", label: "Sinistre" },
+    { value: "reparation", label: "Réparation" },
+    { value: "entretien", label: "Entretien" },
+    { value: "autre", label: "Autre" },
+  ];
+  const activeEventProperties = useMemo(
+    () => (Array.isArray(properties) ? properties.filter(isActivePropertyLike) : []),
+    [properties]
+  );
+  const [eventModalOpen, setEventModalOpen] = useState(false);
+  const [eventForm, setEventForm] = useState({
+    propertyId: "",
+    lotId: "",
+    kind: "entretien",
+    title: "",
+    description: "",
+    occurredAt: new Date().toISOString().slice(0, 10),
+  });
+  const [eventFormSubmitting, setEventFormSubmitting] = useState(false);
+  const [eventFormError, setEventFormError] = useState<string | null>(null);
+  const eventSelectedProperty = activeEventProperties.find((p: any) => p.id === eventForm.propertyId);
+  const eventLotsForSelectedProperty = useMemo(
+    () =>
+      eventSelectedProperty?.type === "building" && Array.isArray(propertyLots)
+        ? propertyLots.filter((l: any) => l.property_id === eventForm.propertyId)
+        : [],
+    [eventSelectedProperty, propertyLots, eventForm.propertyId]
+  );
+
+  const openEventModal = () => {
+    setEventForm({
+      propertyId: activeEventProperties[0]?.id || "",
+      lotId: "",
+      kind: "entretien",
+      title: "",
+      description: "",
+      occurredAt: new Date().toISOString().slice(0, 10),
+    });
+    setEventFormError(null);
+    setEventModalOpen(true);
+  };
+
+  const submitEventModal = async () => {
+    const title = eventForm.title.trim();
+    if (!eventForm.propertyId) {
+      setEventFormError("Choisis un bien.");
+      return;
+    }
+    if (!title) {
+      setEventFormError("Titre requis.");
+      return;
+    }
+    setEventFormSubmitting(true);
+    setEventFormError(null);
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch("/api/landlord/property-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          propertyId: eventForm.propertyId,
+          lotId: eventForm.lotId || null,
+          kind: eventForm.kind,
+          title,
+          description: eventForm.description.trim() || null,
+          occurredAt: eventForm.occurredAt,
+          transactionId: null,
+        }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Erreur lors de l'enregistrement.");
+      setEventModalOpen(false);
+    } catch (e: any) {
+      setEventFormError(e?.message || "Erreur lors de l'enregistrement.");
+    } finally {
+      setEventFormSubmitting(false);
+    }
+  };
   const propertyFinance = Array.isArray(props?.propertyFinance) ? props.propertyFinance : [];
   const tenants = Array.isArray(props?.tenants) ? props.tenants : [];
   const leases = Array.isArray(props?.leases) ? props.leases : [];
@@ -1099,10 +1201,40 @@ export function DashboardShell(props: any) {
         setMoreOpen={setMobileMoreOpen}
         navOrder={navOrder}
         onContactClick={() => { setMobileMoreOpen(false); setContactOpen(true); }}
+        onDeclareEventClick={openEventModal}
       />
 
       {/* ── Modal contact (desktop + mobile) ─────────────────── */}
       <ContactChat open={contactOpen} onClose={() => setContactOpen(false)} />
+
+      {/* ── Déclarer un événement — pastille flottante séparée, desktop only ──
+          Volontairement un second bouton indépendant plutôt qu'une entrée
+          cachée dans le menu de Loky : les deux font des choses différentes
+          (Loky = chatbot, celui-ci = ouvre directement le formulaire), les
+          mélanger derrière un seul bouton rendait cette action invisible
+          ("apparaît de nulle part" dixit le retour direct) à qui ne cherche
+          qu'à ouvrir Loky. Masqué sur mobile (retour direct : deux pastilles
+          empilées + la barre de nav à 5 icônes, ça fait trop de chrome fixe
+          sur un petit écran, et ça recouvrait carrément des tuiles de
+          contenu) — sur mobile, la même action vit dans le menu "Plus" de
+          MobileBottomNav à la place. Visible sur tout le cockpit bailleur
+          (pas une section précise), juste au-dessus du bouton Loky. */}
+      {!assistantOpen && (
+        <button
+          type="button"
+          onClick={openEventModal}
+          className="group fixed bottom-[6.25rem] right-6 z-40 hidden h-14 items-center overflow-hidden rounded-full bg-white shadow-[0_12px_30px_rgba(15,23,42,0.18)] ring-1 ring-slate-200 transition-all duration-300 hover:ring-violet-300 lg:flex lg:hover:pl-5"
+          aria-label="Déclarer un événement"
+          title="Déclarer un événement"
+        >
+          <span className="hidden max-w-0 overflow-hidden whitespace-nowrap text-sm font-semibold text-violet-700 opacity-0 transition-all duration-300 lg:inline-block lg:group-hover:mr-3 lg:group-hover:max-w-[11rem] lg:group-hover:opacity-100">
+            Déclarer un événement
+          </span>
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-violet-50">
+            <WrenchScrewdriverIcon className="h-6 w-6 text-violet-600" aria-hidden="true" />
+          </span>
+        </button>
+      )}
 
       {/* ── Loky — bouton flottant, visible sur toutes les sections ──
           Sur desktop (lg:), au survol : le bouton s'élargit vers la gauche
@@ -1126,6 +1258,136 @@ export function DashboardShell(props: any) {
           </span>
         </button>
       )}
+
+      {eventModalOpen ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/30 px-4 py-8 backdrop-blur-[1px]"
+          onClick={(e) => { if (e.target === e.currentTarget) setEventModalOpen(false); }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-violet-100 bg-white shadow-2xl">
+            <div className="h-1 rounded-t-2xl bg-gradient-to-r from-[#635bff] via-[#00d4ff] to-[#00e5a8]" />
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-50">
+                  <WrenchScrewdriverIcon className="h-5 w-5 text-violet-600" aria-hidden="true" />
+                </div>
+                <p className="text-base font-semibold text-slate-900">Déclarer un événement</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEventModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+              >
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">Bien</span>
+                <select
+                  value={eventForm.propertyId}
+                  onChange={(e) => setEventForm((f) => ({ ...f, propertyId: e.target.value, lotId: "" }))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                >
+                  <option value="">Choisir…</option>
+                  {activeEventProperties.map((p: any) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label || p.address_line1 || "Bien"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {eventLotsForSelectedProperty.length > 0 ? (
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Lot</span>
+                  <select
+                    value={eventForm.lotId}
+                    onChange={(e) => setEventForm((f) => ({ ...f, lotId: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  >
+                    <option value="">Tout l'immeuble</option>
+                    {eventLotsForSelectedProperty.map((l: any) => (
+                      <option key={l.id} value={l.id}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Type</span>
+                  <select
+                    value={eventForm.kind}
+                    onChange={(e) => setEventForm((f) => ({ ...f, kind: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  >
+                    {EVENT_KIND_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
+                  <input
+                    type="date"
+                    value={eventForm.occurredAt}
+                    onChange={(e) => setEventForm((f) => ({ ...f, occurredAt: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  />
+                </label>
+              </div>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">Titre</span>
+                <input
+                  type="text"
+                  value={eventForm.title}
+                  onChange={(e) => setEventForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Ex : Fuite robinet cuisine"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">Description (optionnel)</span>
+                <textarea
+                  value={eventForm.description}
+                  onChange={(e) => setEventForm((f) => ({ ...f, description: e.target.value }))}
+                  rows={2}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                />
+              </label>
+
+              {eventFormError ? <p className="text-xs text-red-600">{eventFormError}</p> : null}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEventModalOpen(false)}
+                  className="rounded-full px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={submitEventModal}
+                  disabled={eventFormSubmitting}
+                  className="rounded-full bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                >
+                  {eventFormSubmitting ? "Enregistrement…" : "Enregistrer"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <AssistantChat
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}

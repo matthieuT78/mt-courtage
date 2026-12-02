@@ -22,6 +22,8 @@ type LeaseForWatchDate = {
   auto_renewal_enabled?: boolean | null;
 };
 
+type LeaseForActiveCheck = LeaseForWatchDate & { status?: string | null };
+
 const DURATION_MONTHS_BY_KIND: Record<string, number | null> = {
   furnished_primary: 12,
   furnished_student: 9,
@@ -101,6 +103,25 @@ export function computeLeaseWatchInfo(lease: LeaseForWatchDate, now: Date = new 
 /** Raccourci quand seule l'échéance importe (pas le détail des cycles). */
 export function computeLeaseWatchDate(lease: LeaseForWatchDate, now: Date = new Date()): Date | null {
   return computeLeaseWatchInfo(lease, now).watchDate;
+}
+
+// Source unique pour "ce bail couvre-t-il réellement cette date ?" — consolidée
+// le 2026-12-02 après avoir trouvé et corrigé séparément la même logique dans
+// isLeaseCurrent() (SectionDashboard.tsx, SectionBiens.tsx, copies verbatim) et
+// computeOccupancySignals() (SectionPerformance.tsx) : les trois comparaient
+// end_date brut à la date de référence, ce qui classait un bail en reconduction
+// tacite comme "terminé"/"vacant" dès que sa date de fin d'origine (jamais
+// avancée, cf. en-tête de ce fichier) était dépassée. Tout nouveau code qui a
+// besoin de cette même question doit appeler cette fonction plutôt que
+// réimplémenter la comparaison de dates.
+export function isLeaseActiveOn(lease: LeaseForActiveCheck, date: Date): boolean {
+  if (String(lease.status || "").toLowerCase() !== "active") return false;
+  const start = parseISODateLocal(lease.start_date);
+  if (!start || start.getTime() > date.getTime()) return false;
+
+  const { watchDate, renewalEnabled } = computeLeaseWatchInfo(lease, date);
+  if (renewalEnabled) return true;
+  return !watchDate || watchDate.getTime() >= date.getTime();
 }
 
 // Date de fin par défaut (début + durée légale du type de bail), la même que

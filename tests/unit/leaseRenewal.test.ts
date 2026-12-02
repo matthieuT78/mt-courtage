@@ -3,6 +3,7 @@ import {
   computeLeaseWatchDate,
   computeLeaseWatchInfo,
   expectedLeaseEndDate,
+  isLeaseActiveOn,
 } from "../../lib/landlord/leaseRenewal";
 
 describe("computeLeaseWatchInfo — renewalEnabled", () => {
@@ -130,5 +131,49 @@ describe("expectedLeaseEndDate", () => {
   it("cale sur le dernier jour du mois quand le jour de départ n'existe pas 12 mois plus tard (29 février)", () => {
     // 2028 est bissextile (29 fév existe), pas 2029 → repli sur le 28 février.
     expect(expectedLeaseEndDate("2028-02-29", "furnished_primary")).toBe("2029-02-27");
+  });
+});
+
+// Consolidation 2026-12-02 : isLeaseActiveOn() remplace les copies dupliquées
+// de isLeaseCurrent() (SectionDashboard.tsx, SectionBiens.tsx) et la logique
+// de computeOccupancySignals() (SectionPerformance.tsx).
+describe("isLeaseActiveOn", () => {
+  const renewingLease = {
+    status: "active",
+    start_date: "2025-01-15",
+    end_date: "2026-01-14", // figé, 12 mois après le début
+    lease_kind: "furnished_primary",
+    auto_renewal_enabled: true,
+  };
+
+  it("est actif avant même la date de fin d'origine", () => {
+    expect(isLeaseActiveOn(renewingLease, new Date(2025, 5, 1))).toBe(true);
+  });
+
+  it("reste actif après la date de fin d'origine tant qu'il se reconduit tacitement", () => {
+    expect(isLeaseActiveOn(renewingLease, new Date(2026, 10, 1))).toBe(true);
+  });
+
+  it("n'est pas actif avant sa date de début", () => {
+    expect(isLeaseActiveOn(renewingLease, new Date(2024, 11, 1))).toBe(false);
+  });
+
+  it("n'est pas actif si le statut n'est pas 'active'", () => {
+    expect(isLeaseActiveOn({ ...renewingLease, status: "ended" }, new Date(2025, 5, 1))).toBe(false);
+  });
+
+  it("n'est plus actif après sa date de fin pour un type sans reconduction tacite", () => {
+    const studentLease = { ...renewingLease, lease_kind: "furnished_student" };
+    expect(isLeaseActiveOn(studentLease, new Date(2026, 10, 1))).toBe(false);
+  });
+
+  it("n'est plus actif après sa date de fin si la reconduction a été désactivée", () => {
+    const noRenewalLease = { ...renewingLease, auto_renewal_enabled: false };
+    expect(isLeaseActiveOn(noRenewalLease, new Date(2026, 10, 1))).toBe(false);
+  });
+
+  it("reste actif sans date de fin renseignée (bail à durée indéterminée)", () => {
+    const openEnded = { status: "active", start_date: "2025-01-15", end_date: null, lease_kind: "mobility" };
+    expect(isLeaseActiveOn(openEnded, new Date(2030, 0, 1))).toBe(true);
   });
 });

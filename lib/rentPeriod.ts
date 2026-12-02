@@ -1,8 +1,13 @@
+import { computeLeaseWatchInfo } from "./landlord/leaseRenewal";
+
 type LeaseRentPeriod = {
   start_date?: string | null;
   end_date?: string | null;
   rent_amount?: number | null;
   charges_amount?: number | null;
+  status?: string | null;
+  lease_kind?: string | null;
+  auto_renewal_enabled?: boolean | null;
 };
 
 const pad2 = (value: number) => String(value).padStart(2, "0");
@@ -32,7 +37,17 @@ export function getLeaseRentPeriod(lease: LeaseRentPeriod, yyyymm: string) {
   if (!bounds) return null;
 
   const leaseStart = dateOnly(lease.start_date);
-  const leaseEnd = dateOnly(lease.end_date);
+  // `end_date` reste figé sur le terme d'origine du bail et n'est jamais avancé
+  // lors d'une reconduction tacite silencieuse (cf. lib/landlord/leaseRenewal.ts).
+  // Pour un bail toujours actif et en reconduction tacite, ignorer cette date
+  // figée : sinon periodEnd retombe dans le passé dès le 1er renouvellement et
+  // la fonction renvoie null pour tous les mois suivants (plus de loyer, de
+  // quittance ni de relance calculés). Une fois le bail réellement terminé
+  // (status "ended", end_date mise à jour à la vraie date de sortie), la
+  // valeur stockée redevient fiable et le clip ci-dessous s'applique normalement.
+  const status = String(lease.status || "").toLowerCase();
+  const stillRenewing = status !== "ended" && computeLeaseWatchInfo(lease).renewalEnabled;
+  const leaseEnd = stillRenewing ? null : dateOnly(lease.end_date);
   const periodStart = leaseStart && leaseStart > bounds.monthStart ? leaseStart : bounds.monthStart;
   const periodEnd = leaseEnd && leaseEnd < bounds.monthEnd ? leaseEnd : bounds.monthEnd;
   if (periodStart > periodEnd) return null;

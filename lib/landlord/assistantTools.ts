@@ -242,6 +242,16 @@ const FINANCE_CATEGORY_LABEL: Record<string, string> = {
   deposit_retained: "Retenue sur caution",
 };
 
+// Doit rester synchrone avec le check SQL de property_events.kind
+// (supabase/migrations/20261202150000_property_events.sql) et avec
+// EVENT_KIND_LABELS côté lecture (pages/api/landlord/property-history.ts).
+const EVENT_KIND_LABEL: Record<string, string> = {
+  sinistre: "Sinistre",
+  reparation: "Réparation",
+  entretien: "Entretien",
+  autre: "Événement",
+};
+
 // Réplique exacte du scoring de dossier de SectionCandidatures.tsx (composant
 // cockpit, fonctions computeScoreBreakdown/scoreProfile/profileBadge) — même
 // raison que les helpers d'occupation plus haut : pas d'import client->serveur
@@ -1160,6 +1170,48 @@ N'invente jamais une valeur absente du document : utilise null.`,
       if (Array.isArray(args.lots) && args.lots.length > 0) {
         rows.push({ label: "Lots", value: args.lots.map((lot: any) => lot.label).filter(Boolean).join(", ") });
       }
+      return rows;
+    },
+  },
+  {
+    name: "declare_property_event",
+    description:
+      "Déclare un événement de suivi sur un bien (ou un lot d'immeuble) : sinistre, réparation, entretien ou autre. Non légal — ne modifie jamais le bail ni aucune autre donnée contractuelle, sert uniquement à garder une trace dans l'historique du bien (visible dans l'onglet Biens, panneau 'Historique des événements'). Résous d'abord property_id via list_properties (et lot_id via list_lots si l'immeuble a plusieurs lots) à partir du nom/adresse donné par l'utilisateur — ne jamais inventer un id. Optionnel : transaction_id pour relier cet événement à une écriture Finance déjà existante (résous-la via list_finance_transactions si l'utilisateur veut faire ce lien) — cet outil ne crée JAMAIS de nouvelle écriture Finance, voir add_finance_transaction pour ça.",
+    input_schema: {
+      type: "object",
+      properties: {
+        property_id: { type: "string", description: "Bien concerné, résolu via list_properties." },
+        lot_id: { type: "string", description: "Optionnel : lot précis si le bien est un immeuble (type='building'), résolu via list_lots." },
+        kind: { type: "string", enum: ["sinistre", "reparation", "entretien", "autre"], description: "Type d'événement." },
+        title: { type: "string", description: "Titre court (ex. 'Fuite robinet cuisine')." },
+        description: { type: "string", description: "Détails optionnels." },
+        occurred_at: { type: "string", description: "Date de l'événement, YYYY-MM-DD. Par défaut aujourd'hui si l'utilisateur ne précise pas de date." },
+        transaction_id: { type: "string", description: "Optionnel : écriture Finance déjà existante à lier, résolue via list_finance_transactions." },
+      },
+      required: ["property_id", "kind", "title"],
+    },
+    mutates: true,
+    execute: async (ctx, args) => {
+      const data = await callInternalApi(ctx, "/api/landlord/property-events", {
+        propertyId: String(args.property_id),
+        lotId: args.lot_id ? String(args.lot_id) : null,
+        kind: String(args.kind),
+        title: String(args.title),
+        description: args.description ? String(args.description) : null,
+        occurredAt: args.occurred_at ? String(args.occurred_at) : new Date().toISOString().slice(0, 10),
+        transactionId: args.transaction_id ? String(args.transaction_id) : null,
+      });
+      return { event_id: data.id };
+    },
+    summarize: async (ctx, args) => {
+      const admin = requireAdmin();
+      const rows: Array<{ label: string; value: string }> = [
+        { label: "Bien", value: await resolvePropertyLabel(admin, ctx.userId, args.property_id, args.lot_id) },
+        { label: "Type", value: EVENT_KIND_LABEL[String(args.kind)] || String(args.kind || "—") },
+        { label: "Titre", value: String(args.title || "—") },
+        { label: "Date", value: args.occurred_at ? String(args.occurred_at) : "Aujourd'hui" },
+      ];
+      if (args.description) rows.push({ label: "Description", value: String(args.description) });
       return rows;
     },
   },

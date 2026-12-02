@@ -30,18 +30,6 @@ const getMonthRange = (base = new Date()) => {
 };
 const toMonthISO = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 const periodKey = (leaseId: string, yyyymm: string) => `${leaseId}__${yyyymm}`;
-const dateOnlyTime = (value?: string | null) => {
-  if (!value) return 0;
-  const d = new Date(String(value).slice(0, 10));
-  return Number.isNaN(d.getTime()) ? 0 : d.getTime();
-};
-const monthStartEnd = (yyyymm: string) => {
-  const [year, month] = yyyymm.split("-").map(Number);
-  return {
-    start: new Date(year, month - 1, 1),
-    end: new Date(year, month, 0),
-  };
-};
 const recentMonthKeys = (count: number, base = new Date()) =>
   Array.from({ length: count }, (_, index) => toMonthISO(new Date(base.getFullYear(), base.getMonth() - index, 1)));
 const yyyymmFromPayment = (payment: RentPayment | any) => {
@@ -61,13 +49,15 @@ const isPaymentPaid = (payment?: RentPayment | any | null) => {
   return status === "paid" || status === "ok" || status === "confirmed" || !!payment?.paid_at || !!payment?.confirmed_at;
 };
 const isLeaseExpectedForMonth = (lease: Lease, yyyymm: string) => {
-  const { start, end } = monthStartEnd(yyyymm);
   const status = String((lease as any).status || "").toLowerCase();
   if (status === "draft") return false;
   // archived/ended: only show for months within their active period (never future alerts)
   if ((status === "archived" || status === "ended") && !lease.end_date) return false;
-  if (lease.start_date && dateOnlyTime(lease.start_date) > end.getTime()) return false;
-  if (lease.end_date && dateOnlyTime(lease.end_date) < start.getTime()) return false;
+  // Fenêtre de dates (bornes du bail + reconduction tacite) déléguée à
+  // getLeaseRentPeriod() — consolidé le 2026-12-02 : même logique que la
+  // génération des quittances (lib/rentPeriod.ts), pour ne plus la dupliquer
+  // ici avec le même risque d'oublier la reconduction tacite.
+  if (!getLeaseRentPeriod(lease, yyyymm)) return false;
   return status === "active" || status === "ended" || status === "archived" || (!status && !!lease.start_date);
 };
 

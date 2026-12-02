@@ -2,24 +2,32 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { xhrUploadDirect } from "../../../lib/uploadWithProgress";
 import { DELEGATED_SERVICES } from "../../../lib/landlord/delegatedServices";
+import { isLeaseActiveOn } from "../../../lib/landlord/leaseRenewal";
 import { UploadProgressBar } from "../../UploadProgressBar";
 import Link from "next/link";
 import {
+  ArrowDownTrayIcon,
+  ArrowPathIcon,
   ArrowTrendingUpIcon,
+  BanknotesIcon,
+  BellAlertIcon,
   BuildingOffice2Icon,
   ChartBarIcon,
   ChevronDownIcon,
   ClockIcon,
   CubeIcon,
+  DocumentTextIcon,
   EllipsisHorizontalCircleIcon,
   ExclamationTriangleIcon,
   HomeIcon,
   HomeModernIcon,
+  KeyIcon,
   PencilIcon,
   PlusIcon,
   TrashIcon,
   TruckIcon,
   UsersIcon,
+  WrenchScrewdriverIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { supabase } from "../../../lib/supabaseClient";
@@ -188,12 +196,11 @@ function isLeaseUsable(lease: any) {
   return status !== "draft" && status !== "archived";
 }
 
+// Consolidé le 2026-12-02 dans lib/landlord/leaseRenewal.ts (isLeaseActiveOn) —
+// copie verbatim de SectionDashboard.tsx, fusionnée en une seule source après
+// correction séparée du même bug de reconduction tacite dans les deux.
 function isLeaseCurrent(lease: any, now: Date) {
-  if (String(lease?.status || "").toLowerCase() !== "active") return false;
-  const start = normalizeDate(lease?.start_date);
-  const end = normalizeDate(lease?.end_date);
-  if (!start || start.getTime() > now.getTime()) return false;
-  return !end || end.getTime() >= now.getTime();
+  return isLeaseActiveOn(lease, now);
 }
 
 function occupancyDaysForWindow(leases: any[], windowStart: Date, windowEnd: Date) {
@@ -430,6 +437,206 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [archiveBlockedId, setArchiveBlockedId] = useState<string | null>(null);
   const [occupancyOpen, setOccupancyOpen] = useState(false);
+
+  // Historique par bien (phase 1, lecture seule) — chargé à la demande à
+  // l'ouverture du modal, pas pour tout le parc au chargement de la page.
+  // Un panneau latéral plutôt qu'un modal centré : un historique peut être
+  // long, et un modal centré devient vite peu pratique à faire défiler. Le
+  // panneau prend toute la hauteur de l'écran, avec un en-tête fixe et une
+  // liste qui défile en dessous.
+  type HistoryEvent = {
+    date: string;
+    tone: "good" | "warn" | "idle";
+    text: string;
+    source: "lease" | "payment" | "reminder" | "finance" | "event";
+    receiptId?: string;
+    eventId?: string;
+    description?: string;
+  };
+  const [historyPanel, setHistoryPanel] = useState<{ propertyId: string; lotId: string | null; label: string } | null>(null);
+  const [historyPanelVisible, setHistoryPanelVisible] = useState(false);
+  const [historyById, setHistoryById] = useState<Map<string, HistoryEvent[] | "loading" | "error">>(new Map());
+  const [receiptDownload, setReceiptDownload] = useState<Map<string, "loading" | "error">>(new Map());
+
+  const fetchHistory = async (propertyId: string, lotId: string | null) => {
+    const key = lotId || propertyId;
+    setHistoryById((prev) => new Map(prev).set(key, "loading"));
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const params = new URLSearchParams({ propertyId });
+      if (lotId) params.set("lotId", lotId);
+      const resp = await fetch(`/api/landlord/property-history?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Erreur de chargement.");
+      setHistoryById((prev) => new Map(prev).set(key, json.events || []));
+    } catch (e: any) {
+      setHistoryById((prev) => new Map(prev).set(key, "error"));
+    }
+  };
+
+  const openHistoryPanel = (propertyId: string, lotId: string | null, label: string) => {
+    setHistoryPanel({ propertyId, lotId, label });
+    requestAnimationFrame(() => setHistoryPanelVisible(true));
+    const key = lotId || propertyId;
+    if (historyById.has(key)) return;
+    fetchHistory(propertyId, lotId);
+  };
+
+  const closeHistoryPanel = () => {
+    setHistoryPanelVisible(false);
+    window.setTimeout(() => setHistoryPanel(null), 250);
+    closeEventForm();
+  };
+
+  const EVENT_KIND_OPTIONS: { value: string; label: string }[] = [
+    { value: "sinistre", label: "Sinistre" },
+    { value: "reparation", label: "Réparation" },
+    { value: "entretien", label: "Entretien" },
+    { value: "autre", label: "Autre" },
+  ];
+  const [eventFormOpen, setEventFormOpen] = useState(false);
+  const [eventForm, setEventForm] = useState({
+    kind: "entretien",
+    title: "",
+    description: "",
+    occurredAt: new Date().toISOString().slice(0, 10),
+    transactionId: "",
+  });
+  const [eventFormSubmitting, setEventFormSubmitting] = useState(false);
+  const [eventFormError, setEventFormError] = useState<string | null>(null);
+  const [propertyTransactions, setPropertyTransactions] = useState<
+    Map<string, { id: string; label: string | null; category: string | null; amount: number | null }[] | "loading" | "error">
+  >(new Map());
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
+
+  const openEventForm = () => {
+    if (!historyPanel) return;
+    setEventForm({ kind: "entretien", title: "", description: "", occurredAt: new Date().toISOString().slice(0, 10), transactionId: "" });
+    setEventFormError(null);
+    setEventFormOpen(true);
+    const propertyId = historyPanel.propertyId;
+    if (propertyTransactions.has(propertyId)) return;
+    setPropertyTransactions((prev) => new Map(prev).set(propertyId, "loading"));
+    (async () => {
+      try {
+        if (!supabase) throw new Error("Supabase non initialisé.");
+        const { data, error } = await supabase
+          .from("transactions")
+          .select("id, label, category, amount")
+          .eq("user_id", userId)
+          .eq("property_id", propertyId)
+          .order("occurred_at", { ascending: false })
+          .limit(50);
+        if (error) throw error;
+        setPropertyTransactions((prev) => new Map(prev).set(propertyId, data || []));
+      } catch {
+        setPropertyTransactions((prev) => new Map(prev).set(propertyId, "error"));
+      }
+    })();
+  };
+
+  const closeEventForm = () => {
+    setEventFormOpen(false);
+    setEventFormError(null);
+  };
+
+  const submitEventForm = async () => {
+    if (!historyPanel) return;
+    const title = eventForm.title.trim();
+    if (!title) {
+      setEventFormError("Titre requis.");
+      return;
+    }
+    setEventFormSubmitting(true);
+    setEventFormError(null);
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch("/api/landlord/property-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          propertyId: historyPanel.propertyId,
+          lotId: historyPanel.lotId,
+          kind: eventForm.kind,
+          title,
+          description: eventForm.description.trim() || null,
+          occurredAt: eventForm.occurredAt,
+          transactionId: eventForm.transactionId || null,
+        }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Erreur lors de l'enregistrement.");
+      setEventFormOpen(false);
+      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+    } catch (e: any) {
+      setEventFormError(e?.message || "Erreur lors de l'enregistrement.");
+    } finally {
+      setEventFormSubmitting(false);
+    }
+  };
+
+  const deleteEvent = async (eventId: string) => {
+    if (!historyPanel) return;
+    setDeletingEventId(eventId);
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch(`/api/landlord/property-events?id=${encodeURIComponent(eventId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Suppression impossible.");
+      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+    } catch (e: any) {
+      window.alert(e?.message || "Suppression impossible.");
+    } finally {
+      setDeletingEventId(null);
+    }
+  };
+
+  const downloadReceipt = async (receiptId: string) => {
+    setReceiptDownload((prev) => new Map(prev).set(receiptId, "loading"));
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch("/api/receipts/signed-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ receiptId, download: true }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json?.signedUrl) throw new Error(json?.error || "Téléchargement impossible.");
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+      setReceiptDownload((prev) => {
+        const next = new Map(prev);
+        next.delete(receiptId);
+        return next;
+      });
+    } catch (e: any) {
+      setReceiptDownload((prev) => new Map(prev).set(receiptId, "error"));
+    }
+  };
+
+  const HISTORY_SOURCE_META: Record<HistoryEvent["source"], { icon: any; bg: string; text: string }> = {
+    lease: { icon: KeyIcon, bg: "bg-indigo-50", text: "text-indigo-600" },
+    payment: { icon: BanknotesIcon, bg: "bg-emerald-50", text: "text-emerald-600" },
+    reminder: { icon: BellAlertIcon, bg: "bg-amber-50", text: "text-amber-600" },
+    finance: { icon: DocumentTextIcon, bg: "bg-sky-50", text: "text-sky-600" },
+    event: { icon: WrenchScrewdriverIcon, bg: "bg-violet-50", text: "text-violet-600" },
+  };
 
   useEffect(() => {
     if (!deepLink?.openCreate) return;
@@ -1548,6 +1755,33 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
             {p.ghg_class ? classPill("GES", p.ghg_class, GES_COLORS) : null}
           </div>
 
+          {/* La carte ne fait que déclencher — le contenu (le fil complet)
+              vit dans un vrai modal, pas replié ici. Pour un immeuble
+              multi-lots, l'accès par lot se fait depuis "Lecture par bien"
+              (panneau Pilotage occupation) plutôt que depuis la tuile, qui
+              n'a pas de lot par défaut à cibler. */}
+          {!archived && !isBuilding ? (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                openHistoryPanel(p.id, null, p.label || "Bien");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openHistoryPanel(p.id, null, p.label || "Bien");
+                }
+              }}
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+            >
+              <ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              Voir l'historique des événements
+            </span>
+          ) : null}
+
           <span className="mt-auto inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white">
             Gérer ce bien
           </span>
@@ -1728,6 +1962,20 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openHistoryPanel(
+                              row.property.id,
+                              row.lot?.id ?? null,
+                              row.lot ? `${row.property.label || "Bien"} — ${row.lot.label}` : row.property.label || "Bien"
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[0.7rem] font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+                        >
+                          <ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                          Historique
+                        </button>
                         <span className={cx("inline-flex rounded-full border px-2.5 py-1 text-[0.7rem] font-semibold", signalClasses.soft, signalClasses.border, signalClasses.text)}>
                           {signal.label}
                         </span>
@@ -2018,6 +2266,247 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                   </>
                 ) : null}
               </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {historyPanel ? (
+        <div className="fixed inset-0 z-[60] flex justify-end">
+          <div
+            className={cx(
+              "absolute inset-0 bg-slate-900/30 backdrop-blur-[1px] transition-opacity duration-300",
+              historyPanelVisible ? "opacity-100" : "opacity-0"
+            )}
+            onClick={closeHistoryPanel}
+          />
+          <div
+            className={cx(
+              "relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out",
+              historyPanelVisible ? "translate-x-0" : "translate-x-full"
+            )}
+          >
+            <div className="h-1 shrink-0 bg-gradient-to-r from-[#635bff] via-[#00d4ff] to-[#00e5a8]" />
+
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50">
+                  <ClockIcon className="h-5 w-5 text-[#635bff]" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-base font-semibold text-slate-900">Historique des événements</p>
+                  <p className="truncate text-sm text-slate-500">{historyPanel.label}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeHistoryPanel}
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
+              >
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="shrink-0 border-b border-slate-100 px-5 py-3">
+              {!eventFormOpen ? (
+                <button
+                  type="button"
+                  onClick={openEventForm}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-4 py-2 text-xs font-semibold text-violet-700 transition hover:border-violet-300 hover:bg-violet-100"
+                >
+                  <WrenchScrewdriverIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  Déclarer un événement
+                </button>
+              ) : (
+                <p className="text-xs font-semibold uppercase tracking-wide text-violet-600">Nouvel événement</p>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              {eventFormOpen ? (
+                <div className="mb-5 space-y-3 rounded-xl border border-violet-100 bg-violet-50/40 p-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-slate-600">Type</span>
+                      <select
+                        value={eventForm.kind}
+                        onChange={(e) => setEventForm((f) => ({ ...f, kind: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                      >
+                        {EVENT_KIND_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
+                      <input
+                        type="date"
+                        value={eventForm.occurredAt}
+                        onChange={(e) => setEventForm((f) => ({ ...f, occurredAt: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                      />
+                    </label>
+                  </div>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">Titre</span>
+                    <input
+                      type="text"
+                      value={eventForm.title}
+                      onChange={(e) => setEventForm((f) => ({ ...f, title: e.target.value }))}
+                      placeholder="Ex : Fuite robinet cuisine"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">Description (optionnel)</span>
+                    <textarea
+                      value={eventForm.description}
+                      onChange={(e) => setEventForm((f) => ({ ...f, description: e.target.value }))}
+                      rows={2}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">Lier à une écriture Finance (optionnel)</span>
+                    {(() => {
+                      const txEntry = propertyTransactions.get(historyPanel.propertyId);
+                      if (txEntry === "loading") return <p className="text-xs text-slate-500">Chargement…</p>;
+                      if (txEntry === "error") return <p className="text-xs text-red-600">Impossible de charger les écritures.</p>;
+                      const txs = (txEntry as { id: string; label: string | null; category: string | null; amount: number | null }[]) || [];
+                      return (
+                        <select
+                          value={eventForm.transactionId}
+                          onChange={(e) => setEventForm((f) => ({ ...f, transactionId: e.target.value }))}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                        >
+                          <option value="">Aucune</option>
+                          {txs.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {(t.label || t.category || "Écriture") + (t.amount != null ? ` — ${Number(t.amount).toLocaleString("fr-FR")} €` : "")}
+                            </option>
+                          ))}
+                        </select>
+                      );
+                    })()}
+                  </label>
+                  {eventFormError ? <p className="text-xs text-red-600">{eventFormError}</p> : null}
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={closeEventForm}
+                      className="rounded-full px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={submitEventForm}
+                      disabled={eventFormSubmitting}
+                      className="rounded-full bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                    >
+                      {eventFormSubmitting ? "Enregistrement…" : "Enregistrer"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {(() => {
+                const key = historyPanel.lotId || historyPanel.propertyId;
+                const entry = historyById.get(key);
+                if (entry === "loading") {
+                  return <p className="py-6 text-center text-sm text-slate-500">Chargement de l'historique…</p>;
+                }
+                if (entry === "error") {
+                  return <p className="py-6 text-center text-sm text-red-600">Impossible de charger l'historique de ce bien.</p>;
+                }
+                const events = (entry as HistoryEvent[] | undefined) || [];
+                if (!events.length) {
+                  return (
+                    <p className="py-6 text-center text-sm text-slate-500">
+                      Rien à afficher pour l'instant — l'historique se remplit au fil des loyers, baux et écritures.
+                    </p>
+                  );
+                }
+                return (
+                  <ol className="space-y-0">
+                    {events.map((ev, i) => {
+                      const meta = HISTORY_SOURCE_META[ev.source];
+                      const EvIcon = meta.icon;
+                      const isLast = i === events.length - 1;
+                      const dlState = ev.receiptId ? receiptDownload.get(ev.receiptId) : undefined;
+                      const rowBody = (
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{formatDateFR(ev.date)}</p>
+                          <p className="mt-0.5 text-sm text-slate-800">{ev.text}</p>
+                          {ev.description ? <p className="mt-0.5 text-xs text-slate-500">{ev.description}</p> : null}
+                          {dlState === "error" ? (
+                            <p className="mt-0.5 text-xs text-red-600">Téléchargement impossible — réessaie.</p>
+                          ) : null}
+                        </div>
+                      );
+                      return (
+                        <li key={i} className="flex gap-3">
+                          <div className="flex flex-col items-center">
+                            <span className={cx("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", meta.bg)}>
+                              <EvIcon className={cx("h-4 w-4", meta.text)} aria-hidden="true" />
+                            </span>
+                            {!isLast ? <span className="mt-1 w-px flex-1 bg-slate-200" /> : null}
+                          </div>
+                          {ev.receiptId ? (
+                            <button
+                              type="button"
+                              onClick={() => downloadReceipt(ev.receiptId!)}
+                              disabled={dlState === "loading"}
+                              className={cx(
+                                "group -mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50",
+                                isLast ? "mb-0" : "mb-3.5"
+                              )}
+                            >
+                              {rowBody}
+                              <span className="mt-1 shrink-0 text-slate-400 transition group-hover:text-[#635bff]">
+                                {dlState === "loading" ? (
+                                  <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </span>
+                            </button>
+                          ) : ev.eventId ? (
+                            <div
+                              className={cx(
+                                "group -mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2 rounded-lg px-2 py-1.5",
+                                isLast ? "mb-0" : "mb-3.5"
+                              )}
+                            >
+                              {rowBody}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm("Supprimer cet événement ?")) deleteEvent(ev.eventId!);
+                                }}
+                                disabled={deletingEventId === ev.eventId}
+                                aria-label="Supprimer cet événement"
+                                className="mt-1 shrink-0 text-slate-300 opacity-0 transition hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
+                              >
+                                {deletingEventId === ev.eventId ? (
+                                  <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <TrashIcon className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className={cx("min-w-0 flex-1 pb-5", isLast ? "pb-0" : "")}>{rowBody}</div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                );
+              })()}
             </div>
           </div>
         </div>
