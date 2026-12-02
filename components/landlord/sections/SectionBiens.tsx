@@ -455,12 +455,20 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     description?: string;
     status?: string;
     attachments?: { id: string; fileName: string; mimeType: string | null }[];
+    kind?: string;
+    title?: string;
+    transactionId?: string;
   };
   const EVENT_STATUS_STEPS: { value: string; label: string }[] = [
     { value: "ouvert", label: "Ouvert" },
     { value: "en_cours", label: "En cours" },
     { value: "ferme", label: "Fermé" },
   ];
+  const EVENT_STATUS_BADGE: Record<string, string> = {
+    ouvert: "bg-violet-100 text-violet-700",
+    en_cours: "bg-amber-100 text-amber-700",
+    ferme: "bg-emerald-100 text-emerald-700",
+  };
   const [historyPanel, setHistoryPanel] = useState<{ propertyId: string; lotId: string | null; label: string } | null>(null);
   const [historyPanelVisible, setHistoryPanelVisible] = useState(false);
   const [historyById, setHistoryById] = useState<Map<string, HistoryEvent[] | "loading" | "error">>(new Map());
@@ -494,8 +502,10 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
   const openHistoryPanel = (propertyId: string, lotId: string | null, label: string) => {
     setHistoryPanel({ propertyId, lotId, label });
     requestAnimationFrame(() => setHistoryPanelVisible(true));
-    const key = lotId || propertyId;
-    if (historyById.has(key)) return;
+    // Toujours recharger, jamais servir le cache tel quel : un événement a pu
+    // être déclaré depuis un autre point d'entrée (pastille flottante du
+    // cockpit, Loky) qui n'a aucun moyen d'invalider ce cache-ci — le servir
+    // sans réseau montrait une liste obsolète à la réouverture du panneau.
     fetchHistory(propertyId, lotId);
   };
 
@@ -519,6 +529,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     occurredAt: new Date().toISOString().slice(0, 10),
     transactionId: "",
   });
+  const [eventFormFile, setEventFormFile] = useState<File | null>(null);
   const [eventFormSubmitting, setEventFormSubmitting] = useState(false);
   const [eventFormError, setEventFormError] = useState<string | null>(null);
   const [propertyTransactions, setPropertyTransactions] = useState<
@@ -529,6 +540,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
   const openEventForm = () => {
     if (!historyPanel) return;
     setEventForm({ kind: "entretien", title: "", description: "", occurredAt: new Date().toISOString().slice(0, 10), transactionId: "" });
+    setEventFormFile(null);
     setEventFormError(null);
     setEventFormOpen(true);
     const propertyId = historyPanel.propertyId;
@@ -554,6 +566,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
 
   const closeEventForm = () => {
     setEventFormOpen(false);
+    setEventFormFile(null);
     setEventFormError(null);
   };
 
@@ -587,7 +600,15 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
       const json = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error(json?.error || "Erreur lors de l'enregistrement.");
       setEventFormOpen(false);
-      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+      // La pièce jointe éventuelle est envoyée juste après la création, avec
+      // l'id qui vient d'être attribué — pas d'étape intermédiaire visible
+      // pour l'utilisateur, uploadEventAttachment() rafraîchit déjà l'historique.
+      if (eventFormFile && json?.id) {
+        await uploadEventAttachment(json.id, eventFormFile);
+        setEventFormFile(null);
+      } else {
+        await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+      }
     } catch (e: any) {
       setEventFormError(e?.message || "Erreur lors de l'enregistrement.");
     } finally {
@@ -700,6 +721,91 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
       await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
     } catch (e: any) {
       window.alert(e?.message || "Suppression impossible.");
+    }
+  };
+
+  // Édition d'un événement : cliquer la ligne dans le fil ouvre cette popup
+  // plutôt que d'éditer en ligne (retour direct : "je veux que ça m'ouvre une
+  // popup"). Le statut et les pièces jointes restent gérés par les mêmes
+  // fonctions que la vue en ligne (updateEventStatus/uploadEventAttachment/...),
+  // donc leurs changements sont immédiatement reflétés sans étape propre à la
+  // popup — seuls kind/titre/description/date/lien Finance passent par un vrai
+  // brouillon (editForm) tant que "Enregistrer" n'a pas été cliqué.
+  const [editingEvent, setEditingEvent] = useState<HistoryEvent | null>(null);
+  const [editForm, setEditForm] = useState({ kind: "entretien", title: "", description: "", occurredAt: "", transactionId: "" });
+  const [editFormSubmitting, setEditFormSubmitting] = useState(false);
+  const [editFormError, setEditFormError] = useState<string | null>(null);
+
+  const openEditEventModal = (ev: HistoryEvent) => {
+    if (!ev.eventId || !historyPanel) return;
+    setEditingEvent(ev);
+    setEditForm({
+      kind: ev.kind || "autre",
+      title: ev.title || "",
+      description: ev.description || "",
+      occurredAt: ev.date,
+      transactionId: ev.transactionId || "",
+    });
+    setEditFormError(null);
+    const propertyId = historyPanel.propertyId;
+    if (propertyTransactions.has(propertyId)) return;
+    setPropertyTransactions((prev) => new Map(prev).set(propertyId, "loading"));
+    (async () => {
+      try {
+        if (!supabase) throw new Error("Supabase non initialisé.");
+        const { data, error } = await supabase
+          .from("transactions")
+          .select("id, label, category, amount")
+          .eq("user_id", userId)
+          .eq("property_id", propertyId)
+          .order("occurred_at", { ascending: false })
+          .limit(50);
+        if (error) throw error;
+        setPropertyTransactions((prev) => new Map(prev).set(propertyId, data || []));
+      } catch {
+        setPropertyTransactions((prev) => new Map(prev).set(propertyId, "error"));
+      }
+    })();
+  };
+
+  const closeEditEventModal = () => {
+    setEditingEvent(null);
+    setEditFormError(null);
+  };
+
+  const submitEditEvent = async () => {
+    if (!editingEvent?.eventId || !historyPanel) return;
+    const title = editForm.title.trim();
+    if (!title) {
+      setEditFormError("Titre requis.");
+      return;
+    }
+    setEditFormSubmitting(true);
+    setEditFormError(null);
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch(`/api/landlord/property-events?id=${encodeURIComponent(editingEvent.eventId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          kind: editForm.kind,
+          title,
+          description: editForm.description.trim() || null,
+          occurredAt: editForm.occurredAt,
+          transactionId: editForm.transactionId || null,
+        }),
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok) throw new Error(json?.error || "Mise à jour impossible.");
+      await fetchHistory(historyPanel.propertyId, historyPanel.lotId);
+      setEditingEvent(null);
+    } catch (e: any) {
+      setEditFormError(e?.message || "Mise à jour impossible.");
+    } finally {
+      setEditFormSubmitting(false);
     }
   };
 
@@ -2512,6 +2618,38 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                       );
                     })()}
                   </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">Pièce jointe (optionnel)</span>
+                    {eventFormFile ? (
+                      <div className="flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-700">
+                        <PaperClipIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{eventFormFile.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setEventFormFile(null)}
+                          aria-label="Retirer le fichier"
+                          className="shrink-0 text-slate-400 hover:text-red-600"
+                        >
+                          <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-violet-600 transition hover:border-violet-300 hover:bg-violet-50">
+                        <PaperClipIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        Joindre un fichier
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] || null;
+                            e.target.value = "";
+                            setEventFormFile(file);
+                          }}
+                        />
+                      </label>
+                    )}
+                  </label>
                   {eventFormError ? <p className="text-xs text-red-600">{eventFormError}</p> : null}
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <button
@@ -2561,93 +2699,22 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                         <div className="min-w-0">
                           <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{formatDateFR(ev.date)}</p>
                           <p className="mt-0.5 text-sm text-slate-800">{ev.text}</p>
-                          {ev.description ? <p className="mt-0.5 text-xs text-slate-500">{ev.description}</p> : null}
+                          {ev.description ? <p className="mt-0.5 text-xs text-slate-500 line-clamp-1">{ev.description}</p> : null}
                           {ev.source === "event" && ev.eventId ? (
-                            <div className="mt-1.5 flex items-center" onClick={(e) => e.stopPropagation()}>
-                              {EVENT_STATUS_STEPS.map((step, idx) => {
-                                const currentIdx = EVENT_STATUS_STEPS.findIndex((s) => s.value === (ev.status || "ouvert"));
-                                const reached = idx <= currentIdx;
-                                const isCurrent = idx === currentIdx;
-                                return (
-                                  <React.Fragment key={step.value}>
-                                    {idx > 0 ? <span className={cx("h-px w-3", reached ? "bg-violet-400" : "bg-slate-200")} /> : null}
-                                    <button
-                                      type="button"
-                                      onClick={() => updateEventStatus(ev.eventId!, step.value)}
-                                      disabled={updatingEventStatusId === ev.eventId}
-                                      className={cx(
-                                        "rounded-full px-2 py-0.5 text-[0.65rem] font-semibold transition",
-                                        isCurrent
-                                          ? "bg-violet-600 text-white"
-                                          : reached
-                                          ? "bg-violet-100 text-violet-700 hover:bg-violet-200"
-                                          : "bg-slate-100 text-slate-400 hover:bg-slate-200"
-                                      )}
-                                    >
-                                      {step.label}
-                                    </button>
-                                  </React.Fragment>
-                                );
-                              })}
-                            </div>
-                          ) : null}
-                          {ev.source === "event" && ev.eventId ? (
-                            <div className="mt-1.5 space-y-1" onClick={(e) => e.stopPropagation()}>
-                              {(ev.attachments || []).map((doc) => {
-                                const docDlState = attachmentDownload.get(doc.id);
-                                return (
-                                  <div key={doc.id} className="flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => downloadEventAttachment(doc.id)}
-                                      disabled={docDlState === "loading"}
-                                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-slate-700 transition hover:text-violet-700"
-                                    >
-                                      <PaperClipIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                                      <span className="truncate">{doc.fileName}</span>
-                                      {docDlState === "loading" ? (
-                                        <ArrowPathIcon className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
-                                      ) : null}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (window.confirm("Supprimer ce fichier ?")) deleteEventAttachment(doc.id);
-                                      }}
-                                      aria-label="Supprimer le fichier"
-                                      className="shrink-0 text-slate-300 transition hover:text-red-600"
-                                    >
-                                      <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                              <label className="inline-flex cursor-pointer items-center gap-1 text-[0.7rem] font-semibold text-violet-600 transition hover:text-violet-700">
-                                {attachmentUploadingEventId === ev.eventId ? (
-                                  <>
-                                    <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                                    Envoi…
-                                  </>
-                                ) : (
-                                  <>
-                                    <PaperClipIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Joindre un fichier
-                                  </>
+                            <div className="mt-1 flex items-center gap-2">
+                              <span
+                                className={cx(
+                                  "rounded-full px-1.5 py-0.5 text-[0.62rem] font-semibold",
+                                  EVENT_STATUS_BADGE[ev.status || "ouvert"]
                                 )}
-                                <input
-                                  type="file"
-                                  className="hidden"
-                                  accept=".pdf,.jpg,.jpeg,.png,.webp"
-                                  disabled={attachmentUploadingEventId === ev.eventId}
-                                  onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    e.target.value = "";
-                                    if (file) uploadEventAttachment(ev.eventId!, file);
-                                  }}
-                                />
-                              </label>
-                              {attachmentError.get(ev.eventId) ? (
-                                <p className="text-[0.7rem] text-red-600">{attachmentError.get(ev.eventId)}</p>
+                              >
+                                {EVENT_STATUS_STEPS.find((s) => s.value === (ev.status || "ouvert"))?.label}
+                              </span>
+                              {ev.attachments && ev.attachments.length > 0 ? (
+                                <span className="flex items-center gap-0.5 text-[0.62rem] font-semibold text-slate-400">
+                                  <PaperClipIcon className="h-3 w-3" aria-hidden="true" />
+                                  {ev.attachments.length}
+                                </span>
                               ) : null}
                             </div>
                           ) : null}
@@ -2684,29 +2751,17 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                               </span>
                             </button>
                           ) : ev.eventId ? (
-                            <div
+                            <button
+                              type="button"
+                              onClick={() => openEditEventModal(ev)}
                               className={cx(
-                                "group -mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2 rounded-lg px-2 py-1.5",
+                                "group -mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50",
                                 isLast ? "mb-0" : "mb-3.5"
                               )}
                             >
                               {rowBody}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (window.confirm("Supprimer cet événement ?")) deleteEvent(ev.eventId!);
-                                }}
-                                disabled={deletingEventId === ev.eventId}
-                                aria-label="Supprimer cet événement"
-                                className="mt-1 shrink-0 text-slate-300 opacity-0 transition hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
-                              >
-                                {deletingEventId === ev.eventId ? (
-                                  <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
-                                ) : (
-                                  <TrashIcon className="h-4 w-4" aria-hidden="true" />
-                                )}
-                              </button>
-                            </div>
+                              <PencilIcon className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-300 transition group-hover:text-violet-600" aria-hidden="true" />
+                            </button>
                           ) : (
                             <div className={cx("min-w-0 flex-1 pb-5", isLast ? "pb-0" : "")}>{rowBody}</div>
                           )}
@@ -2720,6 +2775,243 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
           </div>
         </div>
       ) : null}
+
+      {editingEvent?.eventId ? (() => {
+        // Statut/pièces jointes affichés "en direct" depuis historyById (déjà
+        // tenu à jour par updateEventStatus/uploadEventAttachment/...), pas
+        // depuis la snapshot figée au moment de l'ouverture de la popup —
+        // sinon un changement de statut ou un upload ne se verrait qu'après
+        // avoir refermé/rouvert la popup.
+        const key = historyPanel ? historyPanel.lotId || historyPanel.propertyId : null;
+        const entry = key ? historyById.get(key) : undefined;
+        const live = Array.isArray(entry) ? entry.find((e) => e.eventId === editingEvent.eventId) || editingEvent : editingEvent;
+        const txEntry = historyPanel ? propertyTransactions.get(historyPanel.propertyId) : undefined;
+        const txs = (txEntry as { id: string; label: string | null; category: string | null; amount: number | null }[] | undefined) || [];
+
+        return (
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 px-4 py-8 backdrop-blur-[1px]"
+            onClick={(e) => { if (e.target === e.currentTarget) closeEditEventModal(); }}
+          >
+            <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-violet-100 bg-white shadow-2xl">
+              <div className="h-1 bg-gradient-to-r from-[#635bff] via-[#00d4ff] to-[#00e5a8]" />
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-50">
+                    <WrenchScrewdriverIcon className="h-5 w-5 text-violet-600" aria-hidden="true" />
+                  </div>
+                  <p className="text-base font-semibold text-slate-900">Modifier l'événement</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeEditEventModal}
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4 p-5">
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-slate-600">Statut</p>
+                  <div className="flex items-center">
+                    {EVENT_STATUS_STEPS.map((step, idx) => {
+                      const currentIdx = EVENT_STATUS_STEPS.findIndex((s) => s.value === (live.status || "ouvert"));
+                      const reached = idx <= currentIdx;
+                      const isCurrent = idx === currentIdx;
+                      return (
+                        <React.Fragment key={step.value}>
+                          {idx > 0 ? <span className={cx("h-px w-3", reached ? "bg-violet-400" : "bg-slate-200")} /> : null}
+                          <button
+                            type="button"
+                            onClick={() => updateEventStatus(editingEvent.eventId!, step.value)}
+                            disabled={updatingEventStatusId === editingEvent.eventId}
+                            className={cx(
+                              "rounded-full px-2.5 py-1 text-xs font-semibold transition",
+                              isCurrent
+                                ? "bg-violet-600 text-white"
+                                : reached
+                                ? "bg-violet-100 text-violet-700 hover:bg-violet-200"
+                                : "bg-slate-100 text-slate-400 hover:bg-slate-200"
+                            )}
+                          >
+                            {step.label}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">Type</span>
+                    <select
+                      value={editForm.kind}
+                      onChange={(e) => setEditForm((f) => ({ ...f, kind: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                    >
+                      {EVENT_KIND_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
+                    <input
+                      type="date"
+                      value={editForm.occurredAt}
+                      onChange={(e) => setEditForm((f) => ({ ...f, occurredAt: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                    />
+                  </label>
+                </div>
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Titre</span>
+                  <input
+                    type="text"
+                    value={editForm.title}
+                    onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Description (optionnel)</span>
+                  <textarea
+                    value={editForm.description}
+                    onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                    rows={2}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Lier à une écriture Finance (optionnel)</span>
+                  {txEntry === "loading" ? (
+                    <p className="text-xs text-slate-500">Chargement…</p>
+                  ) : txEntry === "error" ? (
+                    <p className="text-xs text-red-600">Impossible de charger les écritures.</p>
+                  ) : (
+                    <select
+                      value={editForm.transactionId}
+                      onChange={(e) => setEditForm((f) => ({ ...f, transactionId: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                    >
+                      <option value="">Aucune</option>
+                      {txs.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {(t.label || t.category || "Écriture") + (t.amount != null ? ` — ${Number(t.amount).toLocaleString("fr-FR")} €` : "")}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-slate-600">Pièces jointes</p>
+                  <div className="space-y-1">
+                    {(live.attachments || []).map((doc) => {
+                      const docDlState = attachmentDownload.get(doc.id);
+                      return (
+                        <div key={doc.id} className="flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1">
+                          <button
+                            type="button"
+                            onClick={() => downloadEventAttachment(doc.id)}
+                            disabled={docDlState === "loading"}
+                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-slate-700 transition hover:text-violet-700"
+                          >
+                            <PaperClipIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                            <span className="truncate">{doc.fileName}</span>
+                            {docDlState === "loading" ? (
+                              <ArrowPathIcon className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+                            ) : null}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm("Supprimer ce fichier ?")) deleteEventAttachment(doc.id);
+                            }}
+                            aria-label="Supprimer le fichier"
+                            className="shrink-0 text-slate-300 transition hover:text-red-600"
+                          >
+                            <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-violet-600 transition hover:text-violet-700">
+                      {attachmentUploadingEventId === editingEvent.eventId ? (
+                        <>
+                          <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          Envoi…
+                        </>
+                      ) : (
+                        <>
+                          <PaperClipIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                          Joindre un fichier
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                        disabled={attachmentUploadingEventId === editingEvent.eventId}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (file) uploadEventAttachment(editingEvent.eventId!, file);
+                        }}
+                      />
+                    </label>
+                    {attachmentError.get(editingEvent.eventId) ? (
+                      <p className="text-xs text-red-600">{attachmentError.get(editingEvent.eventId)}</p>
+                    ) : null}
+                  </div>
+                </div>
+
+                {editFormError ? <p className="text-xs text-red-600">{editFormError}</p> : null}
+
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm("Supprimer cet événement ?")) {
+                        deleteEvent(editingEvent.eventId!);
+                        closeEditEventModal();
+                      }
+                    }}
+                    disabled={deletingEventId === editingEvent.eventId}
+                    className="rounded-full px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                  >
+                    Supprimer
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={closeEditEventModal}
+                      className="rounded-full px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={submitEditEvent}
+                      disabled={editFormSubmitting}
+                      className="rounded-full bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                    >
+                      {editFormSubmitting ? "Enregistrement…" : "Enregistrer"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
 
       <div className="grid gap-4">
 

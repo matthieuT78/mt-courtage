@@ -89,22 +89,61 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === "PATCH") {
       const id = String(req.query.id || "");
-      const { status } = (req.body || {}) as { status?: string };
       if (!id) return res.status(400).json({ error: "id requis." });
-      if (!status || !STATUSES.includes(status as any)) return res.status(400).json({ error: "Statut invalide." });
+      const { status, kind, title, description, occurredAt, transactionId } = (req.body || {}) as {
+        status?: string;
+        kind?: string;
+        title?: string;
+        description?: string | null;
+        occurredAt?: string;
+        transactionId?: string | null;
+      };
 
       const { data: existing, error: existingError } = await supabaseAdmin
         .from("property_events")
-        .select("id, user_id")
+        .select("id, user_id, property_id")
         .eq("id", id)
         .maybeSingle();
       if (existingError) throw existingError;
       if (!existing || existing.user_id !== auth.userId) return res.status(404).json({ error: "Événement introuvable." });
 
-      const { error: updateError } = await supabaseAdmin
-        .from("property_events")
-        .update({ status, updated_at: new Date().toISOString() })
-        .eq("id", id);
+      const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+
+      if (status !== undefined) {
+        if (!STATUSES.includes(status as any)) return res.status(400).json({ error: "Statut invalide." });
+        patch.status = status;
+      }
+      if (kind !== undefined) {
+        if (!KINDS.includes(kind as any)) return res.status(400).json({ error: "Type d'événement invalide." });
+        patch.kind = kind;
+      }
+      if (title !== undefined) {
+        const trimmedTitle = String(title || "").trim();
+        if (!trimmedTitle) return res.status(400).json({ error: "Titre requis." });
+        patch.title = trimmedTitle;
+      }
+      if (description !== undefined) {
+        patch.description = description?.trim() || null;
+      }
+      if (occurredAt !== undefined) {
+        if (!occurredAt) return res.status(400).json({ error: "Date requise." });
+        patch.occurred_at = occurredAt;
+      }
+      if (transactionId !== undefined) {
+        if (transactionId) {
+          const { data: tx, error: txError } = await supabaseAdmin
+            .from("transactions")
+            .select("id")
+            .eq("id", transactionId)
+            .eq("user_id", auth.userId)
+            .maybeSingle();
+          if (txError) throw txError;
+          if (!tx) return res.status(404).json({ error: "Écriture Finance introuvable." });
+        }
+        patch.transaction_id = transactionId || null;
+      }
+
+      const { error: updateError } = await supabaseAdmin.from("property_events").update(patch).eq("id", id);
       if (updateError) throw updateError;
 
       return res.status(200).json({ ok: true });

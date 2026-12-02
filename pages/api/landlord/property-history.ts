@@ -29,6 +29,12 @@ type HistoryEvent = {
   description?: string;
   status?: string;
   attachments?: Array<{ id: string; fileName: string; mimeType: string | null }>;
+  // Champs bruts exposés uniquement pour source "event", pour pré-remplir le
+  // formulaire d'édition côté client (le "text" formaté ci-dessus combine
+  // déjà kind+title+lien, pas réutilisable tel quel pour éditer).
+  kind?: string;
+  title?: string;
+  transactionId?: string;
 };
 
 const EVENT_KIND_LABELS: Record<string, string> = {
@@ -215,6 +221,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         description: ev.description || undefined,
         status: ev.status || "ouvert",
         attachments: documentsByEventId.get(ev.id) || undefined,
+        kind: ev.kind,
+        title: ev.title,
+        transactionId: ev.transaction_id || undefined,
       });
     }
 
