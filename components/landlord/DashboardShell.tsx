@@ -1082,6 +1082,7 @@ export function DashboardShell(props: any) {
     activeLeases,
     leaseIdsWithContract,
     navOrder,
+    eventsRefreshKey,
   ]);
 
   const activeLabel = LANDLORD_NAV_ITEMS[active]?.label || "Espace bailleur";
