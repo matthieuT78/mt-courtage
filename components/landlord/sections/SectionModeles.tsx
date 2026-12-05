@@ -176,17 +176,37 @@ const CATEGORY_LABEL: Record<Template["category"], string> = {
 };
 
 // ── Formulaire congé bailleur ────────────────────────────────
-function CongeForm({ userId, onBack }: { userId: string; onBack: () => void }) {
+function CongeForm({
+  userId,
+  onBack,
+  properties,
+  tenants,
+  leases,
+  profile,
+}: {
+  userId: string;
+  onBack: () => void;
+  properties?: PropertyLite[];
+  tenants?: TenantLite[];
+  leases?: LeaseLite[];
+  profile?: ProfileLite;
+}) {
   const [kind, setKind] = useState<CongeKind>("reprise");
-  const [form, setForm] = useState({
-    landlordName: "",
-    landlordAddress: "",
+  // Un congé ne concerne qu'un bail toujours en cours (on ne congédie pas un
+  // locataire déjà parti) — contrairement à la restitution de dépôt ou la
+  // mise en demeure, onlyActive=true a un vrai sens ici, pas juste une
+  // commodité.
+  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, true), [properties, tenants, leases]);
+
+  const [form, setForm] = useState(() => ({
+    landlordName: profile?.full_name || "",
+    landlordAddress: profile ? [profile.address_line1, [profile.postal_code, profile.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
     tenantName: "",
     propertyAddress: "",
     leaseStartDate: "",
     leaseEndDate: "",
     bailType: "empty_primary",
-    signaturePlace: "",
+    signaturePlace: profile?.city || "",
     signatureDate: new Date().toISOString().slice(0, 10),
     beneficiaryName: "",
     beneficiaryRelationship: "",
@@ -194,11 +214,30 @@ function CongeForm({ userId, onBack }: { userId: string; onBack: () => void }) {
     salePrice: "",
     saleConditions: "",
     motifDescription: "",
-  });
+  }));
+  // Rattache le congé au bien/bail choisi : generate-conge.ts n'aligne la vraie
+  // date de fin de bail (end_date, désactive la reconduction tacite) que si un
+  // leaseId réel est transmis — sans sélection ici, il envoie toujours
+  // "standalone" et cette mise à jour, pourtant déjà codée côté serveur, ne se
+  // déclenche jamais.
+  const [selectedLeaseId, setSelectedLeaseId] = useState("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const applyOccupancy = (leaseId: string) => {
+    const opt = occupancyOptions.find((o) => o.leaseId === leaseId);
+    if (!opt) return;
+    setSelectedLeaseId(leaseId);
+    setForm((f) => ({
+      ...f,
+      tenantName: opt.tenantName,
+      propertyAddress: opt.propertyAddress || f.propertyAddress,
+      leaseStartDate: opt.leaseStartDate || f.leaseStartDate,
+      leaseEndDate: opt.leaseEndDate || f.leaseEndDate,
+    }));
+  };
 
   const inp =
     "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#635bff] focus:outline-none focus:ring-1 focus:ring-[#635bff]/30";
@@ -215,7 +254,7 @@ function CongeForm({ userId, onBack }: { userId: string; onBack: () => void }) {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           userId,
-          leaseId: "standalone",
+          leaseId: selectedLeaseId || "standalone",
           kind,
           landlordName: form.landlordName,
           landlordAddress: form.landlordAddress,
@@ -295,6 +334,30 @@ function CongeForm({ userId, onBack }: { userId: string; onBack: () => void }) {
             ))}
           </div>
         </div>
+
+        {occupancyOptions.length > 0 && (
+          <div>
+            <label className={lbl}>
+              Destinataire
+              <select
+                className={inp}
+                value={selectedLeaseId}
+                onChange={(e) => {
+                  if (e.target.value) applyOccupancy(e.target.value);
+                  else setSelectedLeaseId("");
+                }}
+              >
+                <option value="">— Sélectionner un locataire pour pré-remplir —</option>
+                {occupancyOptions.map((o) => (
+                  <option key={o.leaseId} value={o.leaseId}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-1 text-[0.68rem] text-slate-500">
+              Sélectionner un locataire met aussi à jour la date de fin réelle de ce bail (reconduction tacite désactivée) une fois le PDF généré.
+            </p>
+          </div>
+        )}
 
         {/* Bailleur */}
         <div>
@@ -732,25 +795,52 @@ function signedPct(n: number) {
   return (n >= 0 ? "+" : "") + n.toFixed(2) + " %";
 }
 
-function RevisionLoyerForm({ onBack }: { userId: string; onBack: () => void }) {
+function RevisionLoyerForm({
+  onBack,
+  properties,
+  tenants,
+  leases,
+  profile,
+}: {
+  userId: string;
+  onBack: () => void;
+  properties?: PropertyLite[];
+  tenants?: TenantLite[];
+  leases?: LeaseLite[];
+  profile?: ProfileLite;
+}) {
   const inp =
     "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#635bff] focus:outline-none focus:ring-1 focus:ring-[#635bff]/30";
   const lbl = "block space-y-1 text-xs font-semibold text-slate-700";
 
-  const [form, setForm] = useState({
-    landlordName: "",
-    landlordAddress: "",
+  // Une révision IRL ne concerne qu'un bail en cours.
+  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, true), [properties, tenants, leases]);
+
+  const [form, setForm] = useState(() => ({
+    landlordName: profile?.full_name || "",
+    landlordAddress: profile ? [profile.address_line1, [profile.postal_code, profile.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
     tenantName: "",
     propertyAddress: "",
     leaseStartDate: "",
     currentRentRaw: "",
     refQuarter: "",
     newQuarter: "",
-    signaturePlace: "",
+    signaturePlace: profile?.city || "",
     signatureDate: new Date().toISOString().slice(0, 10),
-  });
+  }));
   const [showLetter, setShowLetter] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const applyOccupancy = (leaseId: string) => {
+    const opt = occupancyOptions.find((o) => o.leaseId === leaseId);
+    if (!opt) return;
+    setForm((f) => ({
+      ...f,
+      tenantName: opt.tenantName,
+      propertyAddress: opt.propertyAddress || f.propertyAddress,
+      leaseStartDate: opt.leaseStartDate || f.leaseStartDate,
+    }));
+  };
 
   // Historique IRL chargé depuis la table irl_values (source INSEE, synchronisée
   // chaque semaine) plutôt qu'un fichier statique codé en dur qu'il fallait
@@ -859,6 +949,26 @@ ${form.landlordName || "[Signature]"}`;
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
+
+        {occupancyOptions.length > 0 && (
+          <div>
+            <label className={lbl}>
+              Destinataire
+              <select
+                className={inp}
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) applyOccupancy(e.target.value);
+                }}
+              >
+                <option value="">— Sélectionner un locataire pour pré-remplir —</option>
+                {occupancyOptions.map((o) => (
+                  <option key={o.leaseId} value={o.leaseId}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
 
         {/* Bailleur */}
         <div>
@@ -1009,14 +1119,31 @@ ${form.landlordName || "[Signature]"}`;
 // ── Formulaire restitution dépôt de garantie ────────────────
 type RetenueLine = { id: number; motif: string; amount: string };
 
-function RestitutionDepotForm({ onBack }: { userId: string; onBack: () => void }) {
+function RestitutionDepotForm({
+  onBack,
+  properties,
+  tenants,
+  leases,
+  profile,
+}: {
+  userId: string;
+  onBack: () => void;
+  properties?: PropertyLite[];
+  tenants?: TenantLite[];
+  leases?: LeaseLite[];
+  profile?: ProfileLite;
+}) {
   const inpBase = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#635bff] focus:outline-none focus:ring-1 focus:ring-[#635bff]/30";
   const inp = `w-full ${inpBase}`;
   const lbl = "block space-y-1 text-xs font-semibold text-slate-700";
 
-  const [form, setForm] = useState({
-    landlordName: "",
-    landlordAddress: "",
+  // Une restitution de dépôt concerne un locataire qui vient de partir — le
+  // bail est déjà souvent "terminé" à ce stade, il doit rester sélectionnable.
+  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, false), [properties, tenants, leases]);
+
+  const [form, setForm] = useState(() => ({
+    landlordName: profile?.full_name || "",
+    landlordAddress: profile ? [profile.address_line1, [profile.postal_code, profile.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
     tenantName: "",
     propertyAddress: "",
     tenantNewAddress: "",
@@ -1025,14 +1152,26 @@ function RestitutionDepotForm({ onBack }: { userId: string; onBack: () => void }
     depotRaw: "",
     hasIssues: false as boolean,
     restitutionMode: "virement" as "virement" | "cheque",
-    signaturePlace: "",
+    signaturePlace: profile?.city || "",
     signatureDate: new Date().toISOString().slice(0, 10),
-  });
+  }));
   const [retenues, setRetenues] = useState<RetenueLine[]>([]);
   const [showLetter, setShowLetter] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const set = (k: string, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
+
+  const applyOccupancy = (leaseId: string) => {
+    const opt = occupancyOptions.find((o) => o.leaseId === leaseId);
+    if (!opt) return;
+    setForm((f) => ({
+      ...f,
+      tenantName: opt.tenantName,
+      propertyAddress: opt.propertyAddress || f.propertyAddress,
+      leaseStartDate: opt.leaseStartDate || f.leaseStartDate,
+      leaseEndDate: opt.leaseEndDate || f.leaseEndDate,
+    }));
+  };
 
   const depot = Math.max(0, parseFloat(form.depotRaw.replace(",", ".")) || 0);
   const totalRetenues = retenues.reduce((s, r) => s + Math.max(0, parseFloat(r.amount.replace(",", ".")) || 0), 0);
@@ -1125,6 +1264,26 @@ ${form.landlordName || "[Signature]"}`;
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
+
+        {occupancyOptions.length > 0 && (
+          <div>
+            <label className={lbl}>
+              Destinataire
+              <select
+                className={inp}
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) applyOccupancy(e.target.value);
+                }}
+              >
+                <option value="">— Sélectionner un locataire pour pré-remplir —</option>
+                {occupancyOptions.map((o) => (
+                  <option key={o.leaseId} value={o.leaseId}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
 
         {/* Bailleur */}
         <div>
@@ -1346,28 +1505,55 @@ ${form.landlordName || "[Signature]"}`;
 // ── Formulaire régularisation des charges locatives ─────────
 type ChargeLine = { id: number; motif: string; amount: string };
 
-function RegularisationChargesForm({ onBack }: { userId: string; onBack: () => void }) {
+function RegularisationChargesForm({
+  onBack,
+  properties,
+  tenants,
+  leases,
+  profile,
+}: {
+  userId: string;
+  onBack: () => void;
+  properties?: PropertyLite[];
+  tenants?: TenantLite[];
+  leases?: LeaseLite[];
+  profile?: ProfileLite;
+}) {
   const inpBase = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#635bff] focus:outline-none focus:ring-1 focus:ring-[#635bff]/30";
   const inp = `w-full ${inpBase}`;
   const lbl = "block space-y-1 text-xs font-semibold text-slate-700";
 
-  const [form, setForm] = useState({
-    landlordName: "",
-    landlordAddress: "",
+  // Une régularisation de charges se fait souvent au départ du locataire — le
+  // bail est déjà fréquemment "terminé" à ce stade, il doit rester sélectionnable.
+  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, false), [properties, tenants, leases]);
+
+  const [form, setForm] = useState(() => ({
+    landlordName: profile?.full_name || "",
+    landlordAddress: profile ? [profile.address_line1, [profile.postal_code, profile.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
     tenantName: "",
     propertyAddress: "",
     periodStart: "",
     periodEnd: "",
     provisionsRaw: "",
     estCopropriete: true as boolean,
-    signaturePlace: "",
+    signaturePlace: profile?.city || "",
     signatureDate: new Date().toISOString().slice(0, 10),
-  });
+  }));
   const [charges, setCharges] = useState<ChargeLine[]>([{ id: 1, motif: "", amount: "" }]);
   const [showLetter, setShowLetter] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const set = (k: string, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
+
+  const applyOccupancy = (leaseId: string) => {
+    const opt = occupancyOptions.find((o) => o.leaseId === leaseId);
+    if (!opt) return;
+    setForm((f) => ({
+      ...f,
+      tenantName: opt.tenantName,
+      propertyAddress: opt.propertyAddress || f.propertyAddress,
+    }));
+  };
 
   const provisions = Math.max(0, parseFloat(form.provisionsRaw.replace(",", ".")) || 0);
   const totalCharges = charges.reduce((s, c) => s + Math.max(0, parseFloat(c.amount.replace(",", ".")) || 0), 0);
@@ -1466,6 +1652,26 @@ ${form.landlordName || "[Signature]"}`;
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
+        {occupancyOptions.length > 0 && (
+          <div>
+            <label className={lbl}>
+              Destinataire
+              <select
+                className={inp}
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) applyOccupancy(e.target.value);
+                }}
+              >
+                <option value="">— Sélectionner un locataire pour pré-remplir —</option>
+                {occupancyOptions.map((o) => (
+                  <option key={o.leaseId} value={o.leaseId}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+
         {/* Bailleur */}
         <div>
           <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Bailleur</p>
@@ -1913,7 +2119,16 @@ export function SectionModeles({ userId, properties, tenants, leases, profile }:
   };
 
   if (activeTemplate === "conge-bailleur") {
-    return <CongeForm userId={userId} onBack={() => setActiveTemplate(null)} />;
+    return (
+      <CongeForm
+        userId={userId}
+        onBack={() => setActiveTemplate(null)}
+        properties={properties}
+        tenants={tenants}
+        leases={leases}
+        profile={profile}
+      />
+    );
   }
 
   if (activeTemplate === "mise-en-demeure") {
@@ -1930,15 +2145,42 @@ export function SectionModeles({ userId, properties, tenants, leases, profile }:
   }
 
   if (activeTemplate === "revision-loyer") {
-    return <RevisionLoyerForm userId={userId} onBack={() => setActiveTemplate(null)} />;
+    return (
+      <RevisionLoyerForm
+        userId={userId}
+        onBack={() => setActiveTemplate(null)}
+        properties={properties}
+        tenants={tenants}
+        leases={leases}
+        profile={profile}
+      />
+    );
   }
 
   if (activeTemplate === "restitution-depot") {
-    return <RestitutionDepotForm userId={userId} onBack={() => setActiveTemplate(null)} />;
+    return (
+      <RestitutionDepotForm
+        userId={userId}
+        onBack={() => setActiveTemplate(null)}
+        properties={properties}
+        tenants={tenants}
+        leases={leases}
+        profile={profile}
+      />
+    );
   }
 
   if (activeTemplate === "regularisation-charges") {
-    return <RegularisationChargesForm userId={userId} onBack={() => setActiveTemplate(null)} />;
+    return (
+      <RegularisationChargesForm
+        userId={userId}
+        onBack={() => setActiveTemplate(null)}
+        properties={properties}
+        tenants={tenants}
+        leases={leases}
+        profile={profile}
+      />
+    );
   }
 
   if (
