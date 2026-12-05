@@ -20,6 +20,7 @@ type TenantLite = { id: string; full_name?: string | null; archived_at?: string 
 type LeaseLite = {
   id: string;
   property_id?: string | null;
+  lot_id?: string | null;
   tenant_id?: string | null;
   co_tenant_id?: string | null;
   co_tenant_name?: string | null;
@@ -39,6 +40,8 @@ type Props = {
 
 type OccupancyOption = {
   leaseId: string;
+  propertyId: string | null;
+  lotId: string | null;
   label: string;
   tenantName: string;
   propertyAddress: string;
@@ -46,17 +49,16 @@ type OccupancyOption = {
   leaseEndDate: string;
 };
 
-function buildOccupancyOptions(properties: PropertyLite[] = [], tenants: TenantLite[] = [], leases: LeaseLite[] = [], kind: AttestationKind): OccupancyOption[] {
+// `onlyActive` : "Demande d'assurance" et "déclaration d'entrée" ne concernent
+// qu'un occupant actuel (present dans le texte : "occupe ce logement
+// depuis…") — passer true. "Déclaration de départ", "attestation de fin de
+// bail" et "mise en demeure" (une créance peut se poursuivre après un départ)
+// concernent au contraire souvent un locataire déjà parti — les baux
+// terminés (et donc les locataires archivés) doivent y rester
+// sélectionnables — passer false.
+function buildOccupancyOptions(properties: PropertyLite[] = [], tenants: TenantLite[] = [], leases: LeaseLite[] = [], onlyActive: boolean): OccupancyOption[] {
   const propertyById = new Map(properties.map((p) => [p.id, p]));
   const tenantById = new Map(tenants.map((t) => [t.id, t]));
-
-  // "Demande d'assurance" et "déclaration d'entrée" ne concernent qu'un
-  // occupant actuel (present dans le texte : "occupe ce logement depuis…").
-  // "Déclaration de départ" et "attestation de fin de bail" concernent au
-  // contraire le plus souvent un locataire déjà parti — les baux terminés
-  // (et donc les locataires archivés) doivent y rester sélectionnables,
-  // c'est même leur cas d'usage principal.
-  const onlyActive = kind === "demande-assurance" || kind === "declaration-entree";
 
   return leases
     .filter((l) => l.tenant_id)
@@ -72,6 +74,8 @@ function buildOccupancyOptions(properties: PropertyLite[] = [], tenants: TenantL
       const isActive = String(l.status || "").toLowerCase() === "active";
       return {
         leaseId: l.id,
+        propertyId: l.property_id || null,
+        lotId: l.lot_id || null,
         tenantName,
         propertyAddress: propertyAddress || property?.label || "",
         leaseStartDate: l.start_date || "",
@@ -431,24 +435,62 @@ function CongeForm({ userId, onBack }: { userId: string; onBack: () => void }) {
 // ── Formulaire mise en demeure loyer impayé ─────────────────
 type UnpaidRow = { id: number; period: string; amount: string };
 
-function MiseEnDemeureForm({ userId, onBack }: { userId: string; onBack: () => void }) {
+function MiseEnDemeureForm({
+  userId,
+  onBack,
+  properties,
+  tenants,
+  leases,
+  profile,
+}: {
+  userId: string;
+  onBack: () => void;
+  properties?: PropertyLite[];
+  tenants?: TenantLite[];
+  leases?: LeaseLite[];
+  profile?: ProfileLite;
+}) {
   const defaultDeadline = new Date();
   defaultDeadline.setDate(defaultDeadline.getDate() + 8);
 
-  const [form, setForm] = useState({
-    landlordName: "",
-    landlordAddress: "",
+  // Une créance de loyer impayé se poursuit souvent après le départ du
+  // locataire — contrairement à "demande d'assurance", on ne limite pas aux
+  // baux actifs (onlyActive=false).
+  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, false), [properties, tenants, leases]);
+
+  // Le bailleur est toujours le même pour ce compte — pré-rempli d'entrée,
+  // pas la peine de le resaisir à chaque courrier (même raison que pour les
+  // attestations, cf. AttestationForm).
+  const [form, setForm] = useState(() => ({
+    landlordName: profile?.full_name || "",
+    landlordAddress: profile ? [profile.address_line1, [profile.postal_code, profile.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
     tenantName: "",
     propertyAddress: "",
     deadlineDate: defaultDeadline.toISOString().slice(0, 10),
-    signaturePlace: "",
+    signaturePlace: profile?.city || "",
     signatureDate: new Date().toISOString().slice(0, 10),
-  });
+  }));
+  // Rattache le courrier au bien/bail choisi dans le menu "Destinataire", pour
+  // que l'événement créé côté serveur apparaisse dans l'historique de ce bien
+  // — sans ça, un courrier sans destinataire sélectionné (texte libre) ne
+  // peut structurellement être rattaché à rien.
+  const [selectedLeaseId, setSelectedLeaseId] = useState("");
   const [rows, setRows] = useState<UnpaidRow[]>([{ id: 1, period: "", amount: "" }]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const applyOccupancy = (leaseId: string) => {
+    const opt = occupancyOptions.find((o) => o.leaseId === leaseId);
+    if (!opt) return;
+    setSelectedLeaseId(leaseId);
+    setForm((f) => ({
+      ...f,
+      tenantName: opt.tenantName,
+      propertyAddress: opt.propertyAddress || f.propertyAddress,
+    }));
+  };
   const totalAmount = rows.reduce((sum, r) => sum + Math.max(0, parseFloat(r.amount) || 0), 0);
   const addRow = () => setRows((rs) => [...rs, { id: Date.now(), period: "", amount: "" }]);
   const removeRow = (id: number) => setRows((rs) => rs.filter((r) => r.id !== id));
@@ -463,6 +505,7 @@ function MiseEnDemeureForm({ userId, onBack }: { userId: string; onBack: () => v
     setErr(null);
     setLoading(true);
     try {
+      const selectedOccupancy = occupancyOptions.find((o) => o.leaseId === selectedLeaseId);
       const { data: session } = await supabase!.auth.getSession();
       const token = session.session?.access_token;
       const res = await fetch("/api/lease-contracts/generate-mise-en-demeure", {
@@ -481,6 +524,9 @@ function MiseEnDemeureForm({ userId, onBack }: { userId: string; onBack: () => v
           deadlineDate: form.deadlineDate,
           signaturePlace: form.signaturePlace,
           signatureDate: form.signatureDate,
+          propertyId: selectedOccupancy?.propertyId || null,
+          lotId: selectedOccupancy?.lotId || null,
+          leaseId: selectedOccupancy?.leaseId || null,
         }),
       });
       const json = await res.json();
@@ -515,6 +561,30 @@ function MiseEnDemeureForm({ userId, onBack }: { userId: string; onBack: () => v
       {err && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+        {occupancyOptions.length > 0 && (
+          <div>
+            <label className={lbl}>
+              Destinataire
+              <select
+                className={inp}
+                value={selectedLeaseId}
+                onChange={(e) => {
+                  if (e.target.value) applyOccupancy(e.target.value);
+                  else setSelectedLeaseId("");
+                }}
+              >
+                <option value="">— Sélectionner un locataire pour pré-remplir —</option>
+                {occupancyOptions.map((o) => (
+                  <option key={o.leaseId} value={o.leaseId}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-1 text-[0.68rem] text-slate-500">
+              Sélectionner un locataire rattache ce courrier à l'historique du bien correspondant.
+            </p>
+          </div>
+        )}
+
         {/* Bailleur */}
         <div>
           <p className="mb-2 text-xs font-semibold text-slate-500 uppercase tracking-wider">Bailleur</p>
@@ -1628,7 +1698,8 @@ function AttestationForm({
   const inp = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#635bff] focus:outline-none focus:ring-1 focus:ring-[#635bff]/30";
   const lbl = "block space-y-1 text-xs font-semibold text-slate-700";
 
-  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, kind), [properties, tenants, leases, kind]);
+  const onlyActive = kind === "demande-assurance" || kind === "declaration-entree";
+  const occupancyOptions = useMemo(() => buildOccupancyOptions(properties, tenants, leases, onlyActive), [properties, tenants, leases, onlyActive]);
 
   // Le bailleur est toujours le même pour ce compte — pré-rempli d'entrée,
   // pas la peine de le resaisir à chaque courrier.
@@ -1846,7 +1917,16 @@ export function SectionModeles({ userId, properties, tenants, leases, profile }:
   }
 
   if (activeTemplate === "mise-en-demeure") {
-    return <MiseEnDemeureForm userId={userId} onBack={() => setActiveTemplate(null)} />;
+    return (
+      <MiseEnDemeureForm
+        userId={userId}
+        onBack={() => setActiveTemplate(null)}
+        properties={properties}
+        tenants={tenants}
+        leases={leases}
+        profile={profile}
+      />
+    );
   }
 
   if (activeTemplate === "revision-loyer") {

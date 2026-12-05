@@ -16,6 +16,12 @@ type Payload = {
   deadlineDate: string;
   signaturePlace: string;
   signatureDate: string;
+  // Optionnel : rattache le courrier à l'historique du bien (property_events)
+  // quand un locataire a été choisi dans le menu "Destinataire" plutôt que
+  // saisi en texte libre.
+  propertyId?: string | null;
+  lotId?: string | null;
+  leaseId?: string | null;
 };
 
 const euro = (v: number) => v.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
@@ -169,6 +175,64 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (uploadError) throw uploadError;
 
     const { data: signed } = await supabaseAdmin.storage.from(bucket).createSignedUrl(path, 3600);
+
+    // Best-effort : rattache ce courrier à l'historique du bien si un
+    // destinataire a été choisi dans le menu (propertyId fourni). Ne bloque
+    // jamais la réponse — le PDF est déjà généré avec succès à ce stade ;
+    // un souci sur ce rattachement ne doit pas faire échouer tout l'envoi.
+    if (payload.propertyId) {
+      try {
+        const { data: property } = await supabaseAdmin
+          .from("properties")
+          .select("id")
+          .eq("id", payload.propertyId)
+          .eq("user_id", auth.userId)
+          .maybeSingle();
+        if (property) {
+          let lotId: string | null = null;
+          if (payload.lotId) {
+            const { data: lot } = await supabaseAdmin
+              .from("property_lots")
+              .select("id")
+              .eq("id", payload.lotId)
+              .eq("property_id", payload.propertyId)
+              .eq("user_id", auth.userId)
+              .maybeSingle();
+            if (lot) lotId = lot.id;
+          }
+
+          const { data: event } = await supabaseAdmin
+            .from("property_events")
+            .insert({
+              user_id: auth.userId,
+              property_id: payload.propertyId,
+              lot_id: lotId,
+              kind: "autre",
+              title: `Mise en demeure — loyer impayé (${payload.tenantName})`,
+              description: `Total réclamé : ${euro(payload.totalAmount)} — délai de règlement : ${fmtDate(payload.deadlineDate)}.`,
+              occurred_at: payload.signatureDate,
+              status: "ouvert",
+            })
+            .select("id")
+            .single();
+
+          if (event) {
+            await supabaseAdmin.from("property_event_documents").insert({
+              user_id: auth.userId,
+              event_id: event.id,
+              storage_bucket: bucket,
+              storage_path: path,
+              file_name: `mise-en-demeure-${ts}.pdf`,
+              mime_type: "application/pdf",
+              size_bytes: pdf.length,
+            });
+          }
+        }
+      } catch (linkErr) {
+        console.error("[generate-mise-en-demeure] rattachement historique échoué:", linkErr);
+      }
+    }
+
     return res.status(200).json({ ok: true, signedUrl: signed?.signedUrl, path });
   } catch (err: any) {
     console.error("[generate-mise-en-demeure]", err);
