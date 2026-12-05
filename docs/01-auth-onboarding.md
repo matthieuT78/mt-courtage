@@ -41,6 +41,20 @@ Points non-évidents :
 - `hasFinanceSetup()` exige à la fois un prix d'achat ET (taux de crédit OU montant de crédit) > 0 — un bien payé comptant doit quand même renseigner un prix d'achat pour valider l'étape.
 - Si une agence gère le bail/EDL pour un bien (`delegated_services` contient `bail_edl`), le libellé de l'étape change pour préciser que la location doit quand même être renseignée côté finance même si le bail lui-même est géré ailleurs.
 
+## Une ligne `profiles` peut-elle être absente après inscription ?
+
+Oui, structurellement — même si c'est rare en pratique. `public.handle_new_user()` (trigger `on_auth_user_created` sur `auth.users`, dernière définition dans `20261020120000_cgu_acceptance_signup.sql`) insère la ligne `profiles` en `security definer`, mais son `exception when others` avale **toute** erreur (contrainte, RLS, panne transitoire) pour ne jamais faire échouer l'inscription elle-même — au prix de pouvoir laisser un `auth.users` sans `profiles` correspondant, silencieusement.
+
+Le filet de sécurité est l'étape "Bailleur" de l'assistant de mise en route (`OnboardingWizard.submitProfil`) : elle fait un `upsert` (`hooks/useProfile.ts` → `save()`), qui crée la ligne si elle n'existe pas. **Ce filet avait un trou corrigé le 2026-12-05** : `save()` ne rejette jamais sa promesse (poser le state `error` interne et résoudre quand même, pour ne pas casser les pages `mon-compte/*` qui l'appellent en fire-and-forget et lisent ce state directement) — mais `submitProfil` l'appelait dans un `try/catch` qui ne voyait donc jamais l'échec, et appelait `next()` comme si le profil avait été enregistré. Un échec de cet upsert (RLS, contrainte, réseau) passait donc inaperçu, l'utilisateur terminait le reste de l'assistant, et `onComplete()` posait le flag permanent ci-dessous — sans jamais avoir réellement de ligne `profiles`.
+
+Fix : `save()` retourne maintenant `string | null` (message d'erreur ou succès) en plus de poser le state, et `submitProfil` lit cette valeur de retour explicitement avant d'avancer. Les autres appelants (`mon-compte/profil.tsx`, `mon-compte/securite.tsx`) ignorent ce retour sans régression, puisqu'ils se fiaient déjà au state `error`/`ok` du hook, pas à un rejet de promesse.
+
+## Le flag "assistant terminé" est permanent — par design
+
+`lib/landlord/useWizardCompletionFlag.ts` pose un flag (`localStorage` + table `app_settings`) qui, une fois vrai, **empêche l'assistant de se réafficher pour toujours** — y compris si le bailleur redevient incomplet plus tard (ex. son seul locataire part). C'est volontaire : dans ce cas, seule la checklist non-bloquante du cockpit doit relancer l'utilisateur, pas l'assistant obligatoire.
+
+Ce choix suppose implicitement que l'assistant n'appelle `onComplete()` qu'après un enregistrement réellement réussi de chaque étape — c'est précisément l'hypothèse que le bug ci-dessus violait pour l'étape "Bailleur". Toute future étape ajoutée à l'assistant doit vérifier explicitement le résultat de son enregistrement avant d'appeler `next()`/`onComplete()`, pas seulement s'appuyer sur un `try/catch` autour de l'appel — certains hooks partagés (comme `useProfile.save()`) ne rejettent pas leur promesse en cas d'échec.
+
 ## Fichiers clés
 
 | Fichier | Rôle |

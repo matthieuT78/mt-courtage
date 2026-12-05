@@ -35,7 +35,9 @@ type Props = {
   userEmail?: string | null;
   profile: Profile | null;
   profileLoaded: boolean;
-  saveProfile: (patch: Partial<Profile>) => Promise<void>;
+  // Résout en `null` si l'enregistrement a réussi, ou en le message d'erreur sinon
+  // (jamais de rejet — voir le commentaire sur save() dans hooks/useProfile.ts).
+  saveProfile: (patch: Partial<Profile>) => Promise<string | null>;
   properties: Property[];
   tenants: Tenant[];
   tenantById: Map<string, Tenant>;
@@ -567,7 +569,13 @@ export function OnboardingWizard({
     setErr(null);
     setErrIsPlanLimit(false);
     try {
-      await saveProfile({
+      // saveProfile() (hooks/useProfile.ts) ne rejette jamais la promesse — elle pose
+      // son propre state `error` et résout quand même, pour ne pas casser les pages
+      // mon-compte qui l'appellent en fire-and-forget. Un try/catch autour de l'await
+      // ne verrait donc jamais l'échec : on doit lire la valeur de retour explicitement,
+      // sinon on avance à l'étape suivante avec un profil jamais réellement enregistré
+      // (et plus aucune chance de revenir dessus une fois l'assistant marqué "terminé").
+      const saveError = await saveProfile({
         civility,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
@@ -576,6 +584,10 @@ export function OnboardingWizard({
         postal_code: postalCode.trim(),
         city: city.trim(),
       });
+      if (saveError) {
+        setErr(saveError);
+        return;
+      }
       next();
     } catch (e: any) {
       setErr(e?.message || "Impossible d'enregistrer le profil.");

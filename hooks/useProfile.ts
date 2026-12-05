@@ -56,9 +56,14 @@ export function useProfile(userId: string | null) {
     }
   }, [userId]);
 
+  // Retourne le message d'erreur (ou null si succès) en plus de poser le state
+  // `error` interne — certains appelants (mon-compte) ignorent ce retour et se
+  // fient au state comme avant ; d'autres (l'assistant de mise en route) ont
+  // besoin de savoir de façon synchrone si l'upsert a échoué pour ne pas passer
+  // à l'étape suivante avec un profil jamais réellement enregistré.
   const save = useCallback(
-    async (patch: Partial<Profile>) => {
-      if (!supabase || !userId) return;
+    async (patch: Partial<Profile>): Promise<string | null> => {
+      if (!supabase || !userId) return "Session indisponible.";
       setLoading(true);
       setError(null);
       setOk(null);
@@ -80,8 +85,11 @@ export function useProfile(userId: string | null) {
 
         setProfile((data as any) || null);
         setOk("Profil mis à jour ✅");
+        return null;
       } catch (e: any) {
-        setError(e?.message || "Impossible d’enregistrer.");
+        const message = e?.message || "Impossible d’enregistrer.";
+        setError(message);
+        return message;
       } finally {
         setLoading(false);
       }
