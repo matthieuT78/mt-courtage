@@ -222,7 +222,7 @@ export function DashboardShell(props: any) {
   };
   const searchInputRef = useRef<HTMLInputElement>(null);
   const deepLinkKeyRef = useRef(0);
-  const [deepLink, setDeepLink] = useState<{ key: number; leaseId?: string; openPanel?: "irl" | "deposit"; openCreate?: boolean; openContract?: boolean; prefillTenantId?: string; prefillPropertyId?: string; prefillLotId?: string; prefillCandidatureEmail?: string; propertyId?: string; lotId?: string; highlightDelegation?: boolean } | null>(null);
+  const [deepLink, setDeepLink] = useState<{ key: number; leaseId?: string; openPanel?: "irl" | "deposit"; openCreate?: boolean; openContract?: boolean; prefillTenantId?: string; prefillPropertyId?: string; prefillLotId?: string; prefillCandidatureEmail?: string; propertyId?: string; lotId?: string; highlightDelegation?: boolean; openPropertyEventId?: string } | null>(null);
 
   useEffect(() => {
     const updatePad = () => {
@@ -538,7 +538,7 @@ export function DashboardShell(props: any) {
     pushTabUrl(k);
   };
 
-  function navigateDeep(section: LandlordSectionKey, link?: { leaseId?: string; openPanel?: "irl" | "deposit"; depositAction?: "collect" | "return"; openCreate?: boolean; openContract?: boolean; prefillTenantId?: string; prefillPropertyId?: string; prefillLotId?: string; prefillCandidatureEmail?: string; propertyId?: string; lotId?: string; highlightDelegation?: boolean; financeTab?: "finance" | "declaration" }) {
+  function navigateDeep(section: LandlordSectionKey, link?: { leaseId?: string; openPanel?: "irl" | "deposit"; depositAction?: "collect" | "return"; openCreate?: boolean; openContract?: boolean; prefillTenantId?: string; prefillPropertyId?: string; prefillLotId?: string; prefillCandidatureEmail?: string; propertyId?: string; lotId?: string; highlightDelegation?: boolean; financeTab?: "finance" | "declaration"; openPropertyEventId?: string }) {
     setActive(section);
     setMobileMoreOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });

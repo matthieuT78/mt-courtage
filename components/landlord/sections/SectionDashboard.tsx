@@ -1,8 +1,9 @@
 // components/landlord/sections/SectionDashboard.tsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import { ArrowTrendingUpIcon, ArrowUturnLeftIcon, BellIcon, CalendarDaysIcon, CheckCircleIcon, ChevronDownIcon, HomeModernIcon, InformationCircleIcon, LinkIcon, NoSymbolIcon, PaperAirplaneIcon, UserCircleIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowTrendingUpIcon, ArrowUturnLeftIcon, BellIcon, CalendarDaysIcon, CheckCircleIcon, ChevronDownIcon, HomeModernIcon, InformationCircleIcon, LinkIcon, NoSymbolIcon, PaperAirplaneIcon, UserCircleIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { KpiCard, SectionTitle, formatEuro, fmtDate, Pill } from "../UiBits";
+import { cx } from "../ui/uiHelpers";
 import type { Lease, Property, PropertyFinance, PropertyLot, RentPayment, RentReceipt, Tenant } from "../../../lib/landlord/types";
 import type { LandlordSectionKey } from "../SidebarNav";
 import type { Profile } from "../../../hooks/useProfile";
@@ -242,7 +243,7 @@ export function SectionDashboard({
   tenantsCount: number;
   leasesCount: number;
   onGo: (k: LandlordSectionKey) => void;
-  onNavigateDeep?: (section: LandlordSectionKey, link?: { leaseId?: string; openPanel?: "irl" | "deposit"; depositAction?: "collect" | "return"; openCreate?: boolean; openContract?: boolean; prefillTenantId?: string; prefillPropertyId?: string; prefillCandidatureEmail?: string; propertyId?: string; financeTab?: "finance" | "declaration" }) => void;
+  onNavigateDeep?: (section: LandlordSectionKey, link?: { leaseId?: string; openPanel?: "irl" | "deposit"; depositAction?: "collect" | "return"; openCreate?: boolean; openContract?: boolean; prefillTenantId?: string; prefillPropertyId?: string; prefillCandidatureEmail?: string; propertyId?: string; lotId?: string; financeTab?: "finance" | "declaration"; openPropertyEventId?: string }) => void;
   onPrepareDeparture?: (leaseId: string) => void;
   onRefresh?: () => Promise<void>;
   onOpenAssistant?: (presetMessage?: string) => void;
@@ -729,6 +730,50 @@ export function SectionDashboard({
       mounted = false;
     };
   }, [userId]);
+
+  // ── Dossiers événements ouverts (property_events, pas "fermé") ────────
+  // Suivi, pas une alerte système (pas de seuil d'âge — l'idée est de voir
+  // tout ce qui n'est pas encore classé "fermé", dès le départ, pour que le
+  // statut serve vraiment à quelque chose plutôt que d'être écrit une fois
+  // et jamais revisité).
+  type OpenPropertyEvent = { id: string; property_id: string; lot_id: string | null; kind: string; title: string; status: string; occurred_at: string };
+  const EVENT_KIND_LABEL: Record<string, string> = { sinistre: "Sinistre", reparation: "Réparation", entretien: "Entretien", autre: "Événement" };
+  const EVENT_STATUS_STEPS: { value: string; label: string }[] = [
+    { value: "ouvert", label: "Ouvert" },
+    { value: "en_cours", label: "En cours" },
+    { value: "ferme", label: "Fermé" },
+  ];
+  const [openPropertyEvents, setOpenPropertyEvents] = useState<OpenPropertyEvent[]>([]);
+  const loadOpenPropertyEvents = async () => {
+    if (!supabase || !userId) return;
+    const { data, error } = await supabase
+      .from("property_events")
+      .select("id, property_id, lot_id, kind, title, status, occurred_at")
+      .eq("user_id", userId)
+      .neq("status", "ferme")
+      .order("occurred_at", { ascending: true });
+    if (!error) setOpenPropertyEvents((data || []) as OpenPropertyEvent[]);
+  };
+  useEffect(() => {
+    loadOpenPropertyEvents();
+  }, [userId]);
+
+  const setPropertyEventStatus = async (eventId: string, nextStatus: string) => {
+    if (!supabase) return;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) return;
+      const resp = await fetch(`/api/landlord/property-events?id=${encodeURIComponent(eventId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (resp.ok) await loadOpenPropertyEvents();
+    } catch {
+      // best-effort — la carte reste affichée si la mise à jour échoue, l'utilisateur peut réessayer
+    }
+  };
 
   // ── Conformité inventaire LMNP ────────────────────────────────────────
   // Unité = un lot pour un immeuble qui en a un de meublé, sinon le bien
@@ -2145,6 +2190,72 @@ export function SectionDashboard({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* ── Dossiers événements ouverts/en cours ────────────────
+          Rendu séparément de priorityActions (pas soumis à son .slice(0, 5))
+          : un dossier de suivi par ligne, jamais tronqué, jamais regroupé —
+          sinon avec plusieurs dossiers ouverts à la fois, certains
+          disparaissaient silencieusement derrière la limite des 5 cartes
+          d'alertes (retour direct, 2026-12-02). */}
+      {openPropertyEvents.length > 0 && (
+        <div className="overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-sm">
+          <div className="flex items-center gap-3 border-b border-violet-100 bg-violet-50/60 px-4 py-3">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700">
+              <WrenchScrewdriverIcon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-slate-900">Dossiers en cours</p>
+              <p className="text-xs text-violet-700">{openPropertyEvents.length} événement{openPropertyEvents.length > 1 ? "s" : ""} pas encore classé{openPropertyEvents.length > 1 ? "s" : ""} "fermé"</p>
+            </div>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {openPropertyEvents.map((ev) => {
+              const property = propertyById.get(ev.property_id);
+              const propertyLabel = (property as any)?.label || (property as any)?.address_line1 || "Bien";
+              const currentIdx = EVENT_STATUS_STEPS.findIndex((s) => s.value === ev.status);
+              return (
+                <div key={ev.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateDeep?.("biens", { propertyId: ev.property_id, lotId: ev.lot_id || undefined, openPropertyEventId: ev.id })}
+                    className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-slate-900">{EVENT_KIND_LABEL[ev.kind] || "Événement"} — {ev.title}</span>
+                      <span className="mt-0.5 block text-xs text-slate-500">{propertyLabel} · déclaré le {fmtDate(ev.occurred_at)}</span>
+                    </span>
+                  </button>
+                  <div className="flex shrink-0 items-center pl-4 sm:pl-0" onClick={(e) => e.stopPropagation()}>
+                    {EVENT_STATUS_STEPS.map((step, idx) => {
+                      const reached = idx <= currentIdx;
+                      const isCurrent = idx === currentIdx;
+                      return (
+                        <React.Fragment key={step.value}>
+                          {idx > 0 ? <span className={cx("h-px w-3", reached ? "bg-violet-400" : "bg-slate-200")} /> : null}
+                          <button
+                            type="button"
+                            onClick={() => setPropertyEventStatus(ev.id, step.value)}
+                            className={cx(
+                              "rounded-full px-2.5 py-1 text-xs transition",
+                              isCurrent
+                                ? "bg-violet-600 font-bold text-white"
+                                : reached
+                                ? "bg-violet-100 font-semibold text-violet-700 hover:bg-violet-200"
+                                : "bg-slate-100 font-semibold text-slate-400 hover:bg-slate-200"
+                            )}
+                          >
+                            {step.label}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

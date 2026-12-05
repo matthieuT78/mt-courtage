@@ -27,6 +27,17 @@ Points de conception à connaître avant d'ajouter une règle :
 - `singleLeaseIdForProperty()` ne rattache une alerte "bien" à un bail que s'il n'existe qu'**un seul** bail actif pour ce bien (ambiguïté sinon → pas de rattachement).
 - Chaque action a un `onClick` qui route via `onNavigateDeep?.(section, params)` (cf. `navigateDeep` dans [docs/02-espace-bailleur-shell.md](02-espace-bailleur-shell.md)) — ne pas inventer un nouveau mécanisme de navigation pour une nouvelle règle.
 - Les actions sont "snoozables" (`snoozedActions`, `alertSnoozeStorageKey`) — un utilisateur peut ignorer une alerte temporairement, stocké en storage local par clé utilisateur.
+- **Toutes les actions ne tiennent pas** : `visibleActions.slice(0, 5)` tronque silencieusement au-delà de 5 cartes — pas de liste "voir plus", les actions en trop n'apparaissent nulle part (ni ici ni dans les snoozées). Risque de collision si plusieurs règles produisent beaucoup de cartes en même temps.
+
+### ✅ 2026-12-06 : les dossiers `property_events` ne sont PAS dans `priorityActions` — section séparée, non tronquée
+
+Une première version (2026-12-02) avait ajouté un ton `violet` directement dans `priorityActions` pour représenter les dossiers `property_events` ouverts/en cours. **Abandonnée** : avec plusieurs dossiers ouverts en même temps que d'autres alertes, certains disparaissaient silencieusement derrière `visibleActions.slice(0, 5)` — retour direct de l'utilisateur ("j'ai qu'une seule ligne pour plusieurs evenements"). `priorityActions` garde donc son type `tone` d'origine, `"red" | "amber" | "emerald" | "indigo"`, sans `violet`.
+
+Les dossiers `property_events` ouverts/en cours sont désormais rendus dans un bloc "Dossiers en cours" entièrement séparé, juste après `priorityActionGroups`, chargé via `openPropertyEvents` (requête Supabase directe `property_events` où `status != 'ferme'`) et **jamais tronqué** — une ligne par événement, sans limite. **Volontairement aucun seuil d'âge** : l'objectif est de ne jamais perdre de vue un dossier déclaré, pas de trier par urgence — sinon le statut ne sert jamais à rien puisque personne ne revient le mettre à jour sans rappel.
+
+Chaque ligne a deux zones cliquables indépendantes :
+- Le corps de la ligne (titre + bien + date) → `onNavigateDeep?.("biens", { propertyId, lotId, openPropertyEventId })`, qui ouvre le panneau historique du bien **et** la modale d'édition de cet événement précis (titre, description, pièce jointe, lien Finance — tout reste éditable, pas seulement le statut).
+- Un stepper à 3 pastilles (ouvert / en cours / fermé) **propre à chaque ligne** — l'étape courante en gras/surlignée, et cliquer n'importe quelle pastille saute **directement** à ce statut (`setPropertyEventStatus(ev.id, step.value)`, pas un simple "avancer d'un cran" comme dans la version abandonnée). Un `stopPropagation()` empêche ce clic de déclencher aussi l'ouverture de la modale.
 
 ### ✅ Résolu : pas de chevauchement avec l'onglet "Alertes"
 

@@ -48,7 +48,7 @@ type Props = {
   tenants?: any[];
   photos?: any[];
   onRefresh: () => Promise<void>;
-  deepLink?: { key: number; openCreate?: boolean; propertyId?: string; highlightDelegation?: boolean } | null;
+  deepLink?: { key: number; openCreate?: boolean; propertyId?: string; lotId?: string; highlightDelegation?: boolean; openPropertyEventId?: string } | null;
   onNavigateDeep?: (section: string, link?: { openCreate?: boolean; prefillTenantId?: string; prefillPropertyId?: string }) => void;
 };
 
@@ -478,7 +478,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
   const [attachmentDownload, setAttachmentDownload] = useState<Map<string, "loading" | "error">>(new Map());
   const [attachmentError, setAttachmentError] = useState<Map<string, string>>(new Map());
 
-  const fetchHistory = async (propertyId: string, lotId: string | null) => {
+  const fetchHistory = async (propertyId: string, lotId: string | null): Promise<HistoryEvent[] | "error"> => {
     const key = lotId || propertyId;
     setHistoryById((prev) => new Map(prev).set(key, "loading"));
     try {
@@ -493,9 +493,12 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
       });
       const json = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error(json?.error || "Erreur de chargement.");
-      setHistoryById((prev) => new Map(prev).set(key, json.events || []));
+      const events: HistoryEvent[] = json.events || [];
+      setHistoryById((prev) => new Map(prev).set(key, events));
+      return events;
     } catch (e: any) {
       setHistoryById((prev) => new Map(prev).set(key, "error"));
+      return "error";
     }
   };
 
@@ -878,6 +881,25 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     if (!deepLink?.propertyId) return;
     const p = safeProperties.find((x) => x?.id === deepLink.propertyId);
     if (!p) return;
+    // Lien profond depuis la carte "Suivi" de l'accueil (dossier événement
+    // ouvert) : ouvre directement le panneau historique de ce bien puis
+    // l'édition du dossier concerné, plutôt que la fiche du bien — il faut
+    // attendre la réponse de fetchHistory (pas se fier à historyById, qui ne
+    // serait pas encore à jour dans cette fermeture) pour retrouver
+    // l'événement par son id avant de pouvoir ouvrir sa popup d'édition.
+    if (deepLink.openPropertyEventId) {
+      const lotId = deepLink.lotId || null;
+      setHistoryPanel({ propertyId: p.id, lotId, label: p.label || "Bien" });
+      requestAnimationFrame(() => setHistoryPanelVisible(true));
+      (async () => {
+        const events = await fetchHistory(p.id, lotId);
+        if (Array.isArray(events)) {
+          const ev = events.find((e) => e.eventId === deepLink.openPropertyEventId);
+          if (ev) openEditEventModal(ev);
+        }
+      })();
+      return;
+    }
     openPropertyModal(p);
     if (deepLink.highlightDelegation) {
       setTimeout(() => {
