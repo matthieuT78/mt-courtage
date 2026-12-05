@@ -842,6 +842,12 @@ export function OnboardingWizard({
     if (targetPropertyIsBuilding && !selectedLeaseLotId) {
       return setErr("Choisissez le lot loué dans cet immeuble.");
     }
+    // Le champ a `required` en HTML, mais le bouton "Continuer" est `type="button"`
+    // (pas de <form onSubmit>) — cet attribut ne bloque donc jamais rien ici. Sans ce
+    // garde, une date vidée part telle quelle vers Supabase sur le chemin retour en
+    // arrière (mise à jour d'un bail déjà créé, cf. plus bas) qui n'a, lui, aucun
+    // garde-fou serveur — contrairement à la création via /api/landlord/leases.
+    if (!startDate.trim()) return setErr("La date de début du bail est obligatoire.");
     const rent = Number(String(rentAmount).replace(",", "."));
     if (!Number.isFinite(rent) || rent <= 0) return setErr("Le loyer doit être supérieur à 0 €.");
     const charges = chargesAmount ? Number(String(chargesAmount).replace(",", ".")) : 0;
