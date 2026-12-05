@@ -3367,20 +3367,18 @@ export function SectionFinance({ userId, leases, payments, receipts, propertyByI
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="text-xs font-semibold text-slate-700">Début</label>
-                <input
-                  type="month"
-                  value={customStartMonth}
-                  onChange={(e) => setCustomStartMonth(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                <MonthYearPicker
+                  year={customStartMonth ? Number(customStartMonth.split("-")[0]) : null}
+                  month={customStartMonth ? Number(customStartMonth.split("-")[1]) : null}
+                  onChange={(y, m) => setCustomStartMonth(`${y}-${String(m).padStart(2, "0")}`)}
                 />
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-700">Fin</label>
-                <input
-                  type="month"
-                  value={customEndMonth}
-                  onChange={(e) => setCustomEndMonth(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                <MonthYearPicker
+                  year={customEndMonth ? Number(customEndMonth.split("-")[0]) : null}
+                  month={customEndMonth ? Number(customEndMonth.split("-")[1]) : null}
+                  onChange={(y, m) => setCustomEndMonth(`${y}-${String(m).padStart(2, "0")}`)}
                 />
               </div>
             </div>
