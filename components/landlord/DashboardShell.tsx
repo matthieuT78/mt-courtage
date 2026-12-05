@@ -4,11 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import AppFooter from "../AppFooter";
 import {
+  BuildingOfficeIcon,
+  EllipsisHorizontalCircleIcon,
+  ExclamationTriangleIcon,
+  HomeModernIcon,
   MoonIcon,
+  SparklesIcon,
   SunIcon,
   WrenchScrewdriverIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
+import { NiceSelect } from "./ui/NiceSelect";
 import { LockedPremiumSection, StatCard, type LockedSectionConfig } from "./LockedPremiumSection";
 import { SidebarNav, LandlordSectionKey, type SearchItem } from "./SidebarNav";
 import { supabase } from "../../lib/supabaseClient";
@@ -264,17 +270,22 @@ export function DashboardShell(props: any) {
   // dupliquée ici plutôt que dans SectionDashboard.tsx. Voir docs/02c-biens.md
   // pour le détail de la fonctionnalité elle-même (même écriture que le
   // formulaire du panneau historique d'un bien dans SectionBiens.tsx).
-  const EVENT_KIND_OPTIONS: { value: string; label: string }[] = [
-    { value: "sinistre", label: "Sinistre" },
-    { value: "reparation", label: "Réparation" },
-    { value: "entretien", label: "Entretien" },
-    { value: "autre", label: "Autre" },
+  const EVENT_KIND_OPTIONS: { value: string; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { value: "sinistre", label: "Sinistre", icon: ExclamationTriangleIcon },
+    { value: "reparation", label: "Réparation", icon: WrenchScrewdriverIcon },
+    { value: "entretien", label: "Entretien", icon: SparklesIcon },
+    { value: "autre", label: "Autre", icon: EllipsisHorizontalCircleIcon },
   ];
   const activeEventProperties = useMemo(
     () => (Array.isArray(properties) ? properties.filter(isActivePropertyLike) : []),
     [properties]
   );
   const [eventModalOpen, setEventModalOpen] = useState(false);
+  // Incrémenté après chaque création réussie, pour que SectionDashboard
+  // recharge "Dossiers en cours" — ce compteur et la liste des événements ne
+  // vivent pas dans le même composant (modale ici, liste dans
+  // SectionDashboard.tsx), rien ne les reliait avant.
+  const [eventsRefreshKey, setEventsRefreshKey] = useState(0);
   const [eventForm, setEventForm] = useState({
     propertyId: "",
     lotId: "",
@@ -340,6 +351,7 @@ export function DashboardShell(props: any) {
       const json = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error(json?.error || "Erreur lors de l'enregistrement.");
       setEventModalOpen(false);
+      setEventsRefreshKey((k) => k + 1);
     } catch (e: any) {
       setEventFormError(e?.message || "Erreur lors de l'enregistrement.");
     } finally {
@@ -900,6 +912,7 @@ export function DashboardShell(props: any) {
             onNavigateDeep={navigateDeep}
             onRefresh={refresh}
             onOpenAssistant={openAssistant}
+            eventsRefreshKey={eventsRefreshKey}
             planLabel={planLabel}
             plan={plan}
             // Toujours affiché : la caution à restituer est une obligation légale
@@ -1264,73 +1277,88 @@ export function DashboardShell(props: any) {
           className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/30 px-4 py-8 backdrop-blur-[1px]"
           onClick={(e) => { if (e.target === e.currentTarget) setEventModalOpen(false); }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-violet-100 bg-white shadow-2xl">
-            <div className="h-1 rounded-t-2xl bg-gradient-to-r from-[#635bff] via-[#00d4ff] to-[#00e5a8]" />
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div
+            className="event-modal-3d w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-[0_2px_6px_-2px_rgba(15,23,42,0.12),0_24px_48px_-16px_rgba(15,23,42,0.35)]"
+            style={{ transformStyle: "preserve-3d" }}
+          >
+            <style jsx>{`
+              .event-modal-3d {
+                animation: event-modal-pop-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+              }
+              @keyframes event-modal-pop-in {
+                from {
+                  opacity: 0;
+                  transform: perspective(1200px) rotateX(10deg) scale(0.93) translateY(14px);
+                }
+                to {
+                  opacity: 1;
+                  transform: perspective(1200px) rotateX(0deg) scale(1) translateY(0);
+                }
+              }
+              @media (prefers-reduced-motion: reduce) {
+                .event-modal-3d {
+                  animation: none;
+                }
+              }
+            `}</style>
+            <div className="flex items-start justify-between gap-3 px-5 pb-4 pt-5">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-50">
-                  <WrenchScrewdriverIcon className="h-5 w-5 text-violet-600" aria-hidden="true" />
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#635bff] to-[#00d4ff] shadow-sm">
+                  <WrenchScrewdriverIcon className="h-5 w-5 text-white" aria-hidden="true" />
                 </div>
-                <p className="text-base font-semibold text-slate-900">Déclarer un événement</p>
+                <div>
+                  <p className="text-base font-bold text-slate-900">Déclarer un événement</p>
+                  <p className="text-xs text-slate-500">Sinistre, réparation, entretien — garde une trace, pièce jointe comprise.</p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setEventModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
               >
                 <XMarkIcon className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="space-y-3 p-5">
+            <div className="space-y-4 p-5">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">Bien</span>
-                <select
+                <NiceSelect
+                  icon={HomeModernIcon}
                   value={eventForm.propertyId}
-                  onChange={(e) => setEventForm((f) => ({ ...f, propertyId: e.target.value, lotId: "" }))}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
-                >
-                  <option value="">Choisir…</option>
-                  {activeEventProperties.map((p: any) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label || p.address_line1 || "Bien"}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => setEventForm((f) => ({ ...f, propertyId: value, lotId: "" }))}
+                  placeholder="Choisir…"
+                  options={activeEventProperties.map((p: any) => ({
+                    value: p.id,
+                    label: p.label || p.address_line1 || "Bien",
+                    subtitle: p.city || undefined,
+                  }))}
+                />
               </label>
 
               {eventLotsForSelectedProperty.length > 0 ? (
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-slate-600">Lot</span>
-                  <select
+                  <NiceSelect
+                    icon={BuildingOfficeIcon}
                     value={eventForm.lotId}
-                    onChange={(e) => setEventForm((f) => ({ ...f, lotId: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
-                  >
-                    <option value="">Tout l'immeuble</option>
-                    {eventLotsForSelectedProperty.map((l: any) => (
-                      <option key={l.id} value={l.id}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(value) => setEventForm((f) => ({ ...f, lotId: value }))}
+                    placeholder="Tout l'immeuble"
+                    options={eventLotsForSelectedProperty.map((l: any) => ({ value: l.id, label: l.label }))}
+                  />
                 </label>
               ) : null}
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-slate-600">Type</span>
-                  <select
+                  <NiceSelect
                     value={eventForm.kind}
-                    onChange={(e) => setEventForm((f) => ({ ...f, kind: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
-                  >
-                    {EVENT_KIND_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(value) => setEventForm((f) => ({ ...f, kind: value || "autre" }))}
+                    options={EVENT_KIND_OPTIONS}
+                    icon={EVENT_KIND_OPTIONS.find((o) => o.value === eventForm.kind)?.icon}
+                    allowClear={false}
+                  />
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
@@ -1338,7 +1366,7 @@ export function DashboardShell(props: any) {
                     type="date"
                     value={eventForm.occurredAt}
                     onChange={(e) => setEventForm((f) => ({ ...f, occurredAt: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400 focus:border-[#635bff] focus:outline-none focus:ring-2 focus:ring-[#635bff]/10"
                   />
                 </label>
               </div>
@@ -1350,7 +1378,7 @@ export function DashboardShell(props: any) {
                   value={eventForm.title}
                   onChange={(e) => setEventForm((f) => ({ ...f, title: e.target.value }))}
                   placeholder="Ex : Fuite robinet cuisine"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400 focus:border-[#635bff] focus:outline-none focus:ring-2 focus:ring-[#635bff]/10"
                 />
               </label>
 
@@ -1360,7 +1388,7 @@ export function DashboardShell(props: any) {
                   value={eventForm.description}
                   onChange={(e) => setEventForm((f) => ({ ...f, description: e.target.value }))}
                   rows={2}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400 focus:border-[#635bff] focus:outline-none focus:ring-2 focus:ring-[#635bff]/10"
                 />
               </label>
 

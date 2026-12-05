@@ -220,6 +220,7 @@ export function SectionDashboard({
   showTransitionPanel = true,
   profile,
   profileLoaded = false,
+  eventsRefreshKey,
 }: {
   monthRange: { startISO: string; endISO: string };
   monthlyExpected: number;
@@ -253,6 +254,12 @@ export function SectionDashboard({
   showTransitionPanel?: boolean;
   profile?: Profile | null;
   profileLoaded?: boolean;
+  // Incrémenté par DashboardShell après la création d'un événement depuis sa
+  // propre modale (pastille flottante, hors de ce composant) — sans ça,
+  // "Dossiers en cours" ne se recharge qu'au montage (sur `userId`) et un
+  // événement tout juste créé n'apparaît qu'après un rafraîchissement manuel
+  // de la page.
+  eventsRefreshKey?: number;
 }) {
   const router = useRouter();
   const ratio = monthlyExpected > 0 ? clampPct((monthlyPaid / monthlyExpected) * 100) : 0;
@@ -756,7 +763,7 @@ export function SectionDashboard({
   };
   useEffect(() => {
     loadOpenPropertyEvents();
-  }, [userId]);
+  }, [userId, eventsRefreshKey]);
 
   const setPropertyEventStatus = async (eventId: string, nextStatus: string) => {
     if (!supabase) return;

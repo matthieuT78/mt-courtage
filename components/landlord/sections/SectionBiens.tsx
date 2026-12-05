@@ -25,6 +25,7 @@ import {
   PaperClipIcon,
   PencilIcon,
   PlusIcon,
+  SparklesIcon,
   TrashIcon,
   TruckIcon,
   UsersIcon,
@@ -518,11 +519,11 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     closeEventForm();
   };
 
-  const EVENT_KIND_OPTIONS: { value: string; label: string }[] = [
-    { value: "sinistre", label: "Sinistre" },
-    { value: "reparation", label: "Réparation" },
-    { value: "entretien", label: "Entretien" },
-    { value: "autre", label: "Autre" },
+  const EVENT_KIND_OPTIONS: { value: string; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { value: "sinistre", label: "Sinistre", icon: ExclamationTriangleIcon },
+    { value: "reparation", label: "Réparation", icon: WrenchScrewdriverIcon },
+    { value: "entretien", label: "Entretien", icon: SparklesIcon },
+    { value: "autre", label: "Autre", icon: EllipsisHorizontalCircleIcon },
   ];
   const [eventFormOpen, setEventFormOpen] = useState(false);
   const [eventForm, setEventForm] = useState({
@@ -2572,21 +2573,17 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
 
             <div className="flex-1 overflow-y-auto px-5 py-5">
               {eventFormOpen ? (
-                <div className="mb-5 space-y-3 rounded-xl border border-violet-100 bg-violet-50/40 p-4">
+                <div className="mb-5 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block">
                       <span className="mb-1 block text-xs font-medium text-slate-600">Type</span>
-                      <select
+                      <NiceSelect
                         value={eventForm.kind}
-                        onChange={(e) => setEventForm((f) => ({ ...f, kind: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
-                      >
-                        {EVENT_KIND_OPTIONS.map((o) => (
-                          <option key={o.value} value={o.value}>
-                            {o.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(value) => setEventForm((f) => ({ ...f, kind: value || "autre" }))}
+                        options={EVENT_KIND_OPTIONS}
+                        icon={EVENT_KIND_OPTIONS.find((o) => o.value === eventForm.kind)?.icon}
+                        allowClear={false}
+                      />
                     </label>
                     <label className="block">
                       <span className="mb-1 block text-xs font-medium text-slate-600">Date</span>
@@ -2594,7 +2591,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                         type="date"
                         value={eventForm.occurredAt}
                         onChange={(e) => setEventForm((f) => ({ ...f, occurredAt: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400 focus:border-[#635bff] focus:outline-none focus:ring-2 focus:ring-[#635bff]/10"
                       />
                     </label>
                   </div>
@@ -2605,7 +2602,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                       value={eventForm.title}
                       onChange={(e) => setEventForm((f) => ({ ...f, title: e.target.value }))}
                       placeholder="Ex : Fuite robinet cuisine"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400 focus:border-[#635bff] focus:outline-none focus:ring-2 focus:ring-[#635bff]/10"
                     />
                   </label>
                   <label className="block">
@@ -2614,7 +2611,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                       value={eventForm.description}
                       onChange={(e) => setEventForm((f) => ({ ...f, description: e.target.value }))}
                       rows={2}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400 focus:border-[#635bff] focus:outline-none focus:ring-2 focus:ring-[#635bff]/10"
                     />
                   </label>
                   <label className="block">
@@ -2625,18 +2622,18 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                       if (txEntry === "error") return <p className="text-xs text-red-600">Impossible de charger les écritures.</p>;
                       const txs = (txEntry as { id: string; label: string | null; category: string | null; amount: number | null }[]) || [];
                       return (
-                        <select
+                        <NiceSelect
                           value={eventForm.transactionId}
-                          onChange={(e) => setEventForm((f) => ({ ...f, transactionId: e.target.value }))}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800"
-                        >
-                          <option value="">Aucune</option>
-                          {txs.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {(t.label || t.category || "Écriture") + (t.amount != null ? ` — ${Number(t.amount).toLocaleString("fr-FR")} €` : "")}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(value) => setEventForm((f) => ({ ...f, transactionId: value }))}
+                          placeholder="Aucune"
+                          icon={BanknotesIcon}
+                          options={txs.map((t) => ({
+                            value: t.id,
+                            label: t.label || t.category || "Écriture",
+                            subtitle: t.amount != null ? `${Number(t.amount).toLocaleString("fr-FR")} €` : undefined,
+                            icon: BanknotesIcon,
+                          }))}
+                        />
                       );
                     })()}
                   </label>
