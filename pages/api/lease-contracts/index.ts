@@ -124,6 +124,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     };
     const { data, error } = await supabaseAdmin.from("lease_contract_documents").upsert(payload, { onConflict: "lease_id" }).select("*").single();
     if (error) throw error;
+
+    // Le "Jour de paiement" tapé ici ne vivait jusqu'ici que dans form_data (le texte
+    // du PDF) : la Location (leases.payment_day, qui pilote réellement relances et
+    // échéances de quittance) ne le reprenait qu'au premier chargement du générateur,
+    // puis plus jamais — un jour corrigé en finalisant le contrat ne se répercutait
+    // nulle part ailleurs, silencieusement. Le contrat est l'endroit où ce jour est
+    // réellement confirmé/négocié : on le fait désormais autorité sur la Location.
+    const rawPaymentDay = Number((formData as any)?.payment_day);
+    if (Number.isFinite(rawPaymentDay)) {
+      const normalizedPaymentDay = Math.min(Math.max(Math.round(rawPaymentDay), 1), 31);
+      if (normalizedPaymentDay !== context.lease.payment_day) {
+        await supabaseAdmin
+          .from("leases")
+          .update({ payment_day: normalizedPaymentDay, updated_at: new Date().toISOString() })
+          .eq("id", String(leaseId))
+          .eq("user_id", String(userId));
+      }
+    }
+
     return res.status(200).json({ ok: true, document: data });
   } catch (error: any) {
     console.error("[api/lease-contracts] error:", error);

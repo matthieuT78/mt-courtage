@@ -201,7 +201,15 @@ Même situation que pour `properties` : la logique inline de l'onboarding (`!ten
 
 ## `leases`
 
-Colonnes connues : `id`, `status` (`draft` | `active` | `ended` — **jamais `archived` sur cette table**, voir correction ci-dessous), `lease_kind`, `start_date`, `end_date`, `auto_renewal_enabled`, `deposit_amount`, `deposit_paid_at`, `auto_quittance_enabled`, `auto_reminder_enabled`, `receipts_disabled`, `property_id`, `lot_id`, `tenant_id`.
+Colonnes connues : `id`, `status` (`draft` | `active` | `ended` — **jamais `archived` sur cette table**, voir correction ci-dessous), `lease_kind`, `start_date`, `end_date`, `auto_renewal_enabled`, `deposit_amount`, `deposit_paid_at`, `auto_quittance_enabled`, `auto_reminder_enabled`, `receipts_disabled`, `property_id`, `lot_id`, `tenant_id`, `payment_day`.
+
+### ⚠️ `payment_day` : jamais `null`, et sa source de vérité réelle n'est pas toujours la Location
+
+`payment_day` ne peut structurellement jamais être vide : le formulaire de `SectionBaux.tsx` (`clampInt(form.payment_day, 1, 31, 1)`), l'assistant Loky (`create_lease`) et l'assistant de mise en route (`OnboardingWizard.tsx`, hardcodé `payment_day: 1`, **sans aucun champ visible côté UI** à cette étape) retombent tous sur `1` par défaut si rien n'est précisé. Un bail créé via l'onboarding a donc presque toujours `payment_day = 1` sans que personne ne l'ait jamais confirmé — à ne pas lire comme "vérifié, c'est le 1er".
+
+**✅ Corrigé le 2026-12-06** : le générateur de contrat (`LeaseContractWizard.tsx` et sa variante onboarding `LeaseContractOnboarding.tsx`) préremplit son propre champ "Jour de paiement" depuis `leases.payment_day` au chargement, mais jusqu'ici une modification faite *dans le générateur* (en finalisant les clauses du bail) n'était écrite que dans `lease_contract_documents.form_data` (le texte du PDF) — jamais répercutée sur `leases.payment_day`, qui pilote pourtant seul les relances et les échéances de quittance réelles. Le PDF pouvait donc dire "le 5 de chaque mois" pendant que le système continuait de relancer sur le 1er, sans aucun signal. `pages/api/lease-contracts/index.ts` (action `save`) écrit désormais aussi `leases.payment_day` à chaque sauvegarde du contrat (valeur validée 1-31, uniquement si elle diffère) — le contrat (créé ou régénéré dans lokt) est la source qui fait autorité sur la Location, pas l'inverse.
+
+Un bail **importé** (PDF externe attaché via `confirmExternal`) ne passe par aucune étape de génération : `leases.payment_day` reste alors la seule source, saisie manuellement ou extraite par l'IA (`extract_lease_document`, qui peut échouer à détecter le jour et retomber sur `1` sans le signaler non plus).
 
 ### ⚠️ Correction : deux tables différentes ont chacune leur propre "status", ne pas les confondre
 
@@ -239,6 +247,8 @@ Repéré dans `SectionBaux.tsx` (commentaire explicite citant un incident déjà
 - `components/landlord/sections/SectionBaux.tsx` → `leaseRenewalInfo()`, formulaire de création/édition, transition de statut (voir [docs/02d-baux.md](02d-baux.md))
 - `components/landlord/sections/SectionDossierBail.tsx` → ⚠️ code mort, jamais monté (voir [docs/02d-baux.md](02d-baux.md)) — ne pas compter comme un consommateur actif
 - `pages/api/landlord/property-history.ts` → lecture **de tous les baux d'un bien/lot** (`draft`/`active`/`ended` confondus), volontairement sans filtrer sur `status === "active"` contrairement aux autres consommateurs ci-dessus — l'historique doit traverser les changements de locataire, voir [docs/02c-biens.md](02c-biens.md)
+- `pages/api/lease-contracts/index.ts` → écrit `payment_day` (voir l'entrée dédiée ci-dessus) en plus de lire tout le bail pour préremplir le générateur de contrat
+- `pages/api/cron/rent-reminders.ts` / `free-plan-quittance-reminder.ts` → lecture de `payment_day` pour déclencher la relance (J+1 payant, J+5 gratuit)
 - (à compléter : signature électronique, départ locataire/`TransitionPanel`, dashboard fin de bail — sections pas encore rédigées)
 
 ---
@@ -300,6 +310,7 @@ La policy `property_events_manage_own` vérifie que la transaction liée (si fou
 - `components/landlord/sections/SectionBiens.tsx` → formulaire de déclaration dans le panneau historique d'un bien (contexte bien/lot déjà connu)
 - `components/landlord/DashboardShell.tsx` → second formulaire autonome, déclenché par une pastille flottante visible sur tout le cockpit (propre sélecteur bien/lot, pas de contexte préexistant) — état et JSX **dupliqués volontairement** avec `SectionBiens.tsx`, pas partagés entre les deux composants
 - `lib/landlord/assistantTools.ts` → outil `declare_property_event` (voir [docs/05-assistant-loky.md](05-assistant-loky.md)), appelle `pages/api/landlord/property-events.ts` via `callInternalApi` plutôt que d'écrire directement, pour ne pas dupliquer la validation déjà faite côté route
+- `components/landlord/sections/SectionDashboard.tsx` → lecture directe (`status != 'ferme'`) pour une carte de suivi dans le moteur `priorityActions` (ton `violet`, pas une alerte système — voir [docs/02b-dashboard-home.md](02b-dashboard-home.md)), et écriture via `PATCH` pour avancer le statut d'un cran directement depuis la carte
 
 Voir [docs/02c-biens.md](02c-biens.md) pour le détail fonctionnel complet (UI, décisions de design successives sur l'emplacement du bouton).
 

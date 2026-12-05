@@ -2800,6 +2800,16 @@ export function SectionBaux({ userId, userEmail, leases, properties, propertyLot
     // considérer comme partie active (quittances, relances, accès portail).
     const coTenantHasSignedHistory = editingId ? !!contractDocByLease.get(editingId)?.hasSignedHistory : false;
 
+    // Même logique pour le jour de paiement : le modifier ici ne change que le
+    // suivi interne de lokt (relances, échéances de quittance) — pas le bail
+    // réellement signé. Sans l'accord écrit du locataire (avenant), c'est la
+    // date du bail signé qui reste la seule valable juridiquement en cas de litige.
+    const originalLeaseForEdit = editingId ? safeLeases.find((l) => l.id === editingId) : null;
+    const paymentDayChangedAfterSignature =
+      coTenantHasSignedHistory &&
+      !!originalLeaseForEdit &&
+      Number(originalLeaseForEdit.payment_day || 1) !== clampInt(form.payment_day, 1, 31, 1);
+
     const isGestionDelegated = (propertyById.get(form.property_id)?.delegated_services || []).includes("gestion_courante");
     const selectedTenant = tenantById.get(form.tenant_id) || null;
     const receiptEmail = form.tenant_receipt_email || getTenantEmail(selectedTenant);
@@ -3242,6 +3252,11 @@ export function SectionBaux({ userId, userEmail, leases, properties, propertyLot
               onChange={(e) => setForm((s) => ({ ...s, payment_day: e.target.value }))}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             />
+            {paymentDayChangedAfterSignature && (
+              <p className="text-[0.68rem] text-amber-700">
+                Ce bail est déjà signé avec le jour {originalLeaseForEdit?.payment_day} — ce changement ne modifie que le suivi dans lokt, pas le bail signé. Sans l'accord écrit du locataire (avenant), c'est la date signée qui reste valable en cas de litige.
+              </p>
+            )}
           </div>
 
           <div className="space-y-1">
