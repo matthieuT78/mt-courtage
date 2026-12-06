@@ -197,6 +197,17 @@ export function makePdf(payload: any, opts?: { signedEntries?: SignedEntry[] }) 
       doc.moveDown(0.4).text("Ce contrat est un bail mobilité au sens de l’article 25-12 de la loi n°89-462 du 6 juillet 1989. Il n’est ni renouvelable ni reconductible. Aucun dépôt de garantie ne peut être exigé. Le locataire peut donner congé à tout moment avec un préavis d’un mois.", { lineGap: 2 });
     } else if (isProfessional) {
       doc.text("Ce contrat est un bail professionnel au sens de l’article 57 A de la loi n°86-1290 du 23 décembre 1986. Il est conclu pour une durée minimale de six (6) ans et reconduit tacitement par périodes de six ans, sauf congé délivré par l’une des parties. Le locataire peut donner congé à tout moment, par lettre recommandée avec accusé de réception, avec un préavis de six (6) mois. Le bailleur ne peut donner congé qu’à l’échéance du contrat, avec le même préavis de six mois, sans avoir à justifier d’un motif — ce bail ne confère au locataire ni droit au renouvellement automatique ni indemnité d’éviction, à la différence d’un bail commercial.", { lineGap: 2 });
+    } else {
+      // contract_kind === "other" : aucun régime légal type ne correspond à ce
+      // contrat (locataire personne morale hors bail professionnel, usage
+      // atypique...) — dire explicitement que ce champ est à la charge des
+      // parties plutôt que de laisser cette section muette, ce qui donnerait
+      // l'impression d'un PDF incomplet plutôt que d'un choix assumé.
+      doc.font("Helvetica-Oblique").fillColor("#64748b").text(
+        "Ce contrat ne correspond à aucun des régimes légaux type proposés par ce générateur (location vide, meublée, étudiante, mobilité ou bail professionnel). La durée, les conditions de reconduction et les modalités de congé doivent être définies librement par les parties ci-dessous, et il est recommandé de faire vérifier ce contrat par un professionnel du droit avant signature.",
+        { lineGap: 2 }
+      );
+      doc.font("Helvetica").fillColor("#1e293b");
     }
     doc.moveDown(0.5);
     doc.font("Helvetica").fontSize(9.5).text(
@@ -461,14 +472,35 @@ export function makePdf(payload: any, opts?: { signedEntries?: SignedEntry[] }) 
         "En cas de litige portant sur le loyer, les charges, le dépôt de garantie ou l'état des lieux, les parties peuvent recourir à un conciliateur de justice ou à une médiation avant toute action en justice. À défaut d'accord amiable, le tribunal judiciaire est compétent."
       );
     } else {
-      clause(
-        "2. Modalités de délivrance du congé",
-        "Par le locataire : à tout moment, par lettre recommandée avec accusé de réception, acte d'huissier ou remise en main propre, avec un préavis de trois mois (réduit à un mois en zone tendue, ou dans certains cas particuliers : mutation, perte d'emploi, premier emploi, raisons de santé, bénéficiaire du RSA ou de l'AAH, logement social).\nPar le bailleur : uniquement à l'échéance du contrat, pour l'un des trois motifs prévus par la loi : reprise du logement pour l'habiter lui-même ou un proche, vente du logement (le locataire bénéficie alors d'un droit de préemption), ou motif légitime et sérieux. Préavis de six mois pour une location vide, trois mois pour une location meublée."
-      );
+      // Bail étudiant et bail mobilité ne sont ni reconductibles ni résiliables
+      // par le bailleur à l'échéance (ils s'arrêtent simplement) — le texte
+      // "congé bailleur pour reprise/vente/motif légitime" du bail vide/meublé
+      // classique ne s'applique pas à eux. Le bail mobilité interdit en plus
+      // tout dépôt de garantie. Sans cette distinction, l'annexe contredisait
+      // le corps du contrat (section 3), qui décrit déjà ces régimes correctement
+      // pour ces deux types.
+      if (payload.contract_kind === "furnished_student") {
+        clause(
+          "2. Modalités de délivrance du congé",
+          "Le bail étudiant n'est pas reconductible : il prend fin de plein droit à son terme (9 mois), sans qu'aucun congé ne soit nécessaire de la part du bailleur. Le locataire, lui, peut donner congé à tout moment avant ce terme, par lettre recommandée avec accusé de réception, acte d'huissier ou remise en main propre, avec un préavis d'un mois (article 25-7 de la loi du 6 juillet 1989)."
+        );
+      } else if (payload.contract_kind === "mobility") {
+        clause(
+          "2. Modalités de délivrance du congé",
+          "Le bail mobilité n'est ni renouvelable ni reconductible : il prend fin de plein droit à son terme, sans qu'aucun congé ne soit nécessaire de la part du bailleur. Le locataire, lui, peut donner congé à tout moment avant ce terme, par lettre recommandée avec accusé de réception, acte d'huissier ou remise en main propre, avec un préavis d'un mois (article 25-12 de la loi du 6 juillet 1989)."
+        );
+      } else {
+        clause(
+          "2. Modalités de délivrance du congé",
+          "Par le locataire : à tout moment, par lettre recommandée avec accusé de réception, acte d'huissier ou remise en main propre, avec un préavis de trois mois (réduit à un mois en zone tendue, ou dans certains cas particuliers : mutation, perte d'emploi, premier emploi, raisons de santé, bénéficiaire du RSA ou de l'AAH, logement social).\nPar le bailleur : uniquement à l'échéance du contrat, pour l'un des trois motifs prévus par la loi : reprise du logement pour l'habiter lui-même ou un proche, vente du logement (le locataire bénéficie alors d'un droit de préemption), ou motif légitime et sérieux. Préavis de six mois pour une location vide, trois mois pour une location meublée."
+        );
+      }
 
       clause(
         "3. Dépôt de garantie",
-        "Le dépôt de garantie ne peut excéder un mois de loyer hors charges pour une location vide, deux mois pour une location meublée. Il doit être restitué dans un délai maximal d'un mois si l'état des lieux de sortie est conforme à celui d'entrée, ou de deux mois dans le cas contraire, déduction faite le cas échéant des sommes justifiées restant dues au bailleur."
+        payload.contract_kind === "mobility"
+          ? "Aucun dépôt de garantie ne peut être exigé du locataire dans le cadre d'un bail mobilité (article 25-12 de la loi du 6 juillet 1989)."
+          : "Le dépôt de garantie ne peut excéder un mois de loyer hors charges pour une location vide, deux mois pour une location meublée (y compris le bail étudiant). Il doit être restitué dans un délai maximal d'un mois si l'état des lieux de sortie est conforme à celui d'entrée, ou de deux mois dans le cas contraire, déduction faite le cas échéant des sommes justifiées restant dues au bailleur."
       );
 
       clause(

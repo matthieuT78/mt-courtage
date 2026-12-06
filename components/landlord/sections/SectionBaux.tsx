@@ -1719,6 +1719,10 @@ export function SectionBaux({ userId, userEmail, leases, properties, propertyLot
         if (!endDateObj || !startDateObj) throw new Error("Le bail mobilité doit avoir une date de fin.");
         const maxEnd = dateMinusOneDay(addMonthsLocal(startDateObj, 10));
         if (endDateObj.getTime() > maxEnd.getTime()) throw new Error("Un bail mobilité ne doit pas dépasser 10 mois.");
+        const minEnd = dateMinusOneDay(addMonthsLocal(startDateObj, 1));
+        if (endDateObj.getTime() < minEnd.getTime()) {
+          throw new Error("Un bail mobilité doit durer au moins 1 mois (article 25-12 de la loi du 6 juillet 1989).");
+        }
       }
       if (form.lease_kind === "furnished_student") {
         if (!endDateObj || !startDateObj) throw new Error("Le bail meublé étudiant doit avoir une date de fin.");
