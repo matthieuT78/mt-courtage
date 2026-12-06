@@ -782,6 +782,46 @@ export function SectionDashboard({
     }
   };
 
+  // ── Emails locataire/co-locataire qui ne délivrent plus ────────────────
+  // Resend sait déjà qu'une adresse a définitivement bounce ou s'est
+  // plainte (dashboard "Suppressed"), mais rien ne le remontait jusqu'ici au
+  // bailleur — une quittance peut échouer indéfiniment sans que personne ne
+  // s'en rende compte. Voir pages/api/webhooks/resend.ts (alimente) et
+  // pages/api/landlord/email-health.ts (ce check).
+  const [bouncedEmails, setBouncedEmails] = useState<Map<string, { eventType: string; occurredAt: string }>>(new Map());
+  useEffect(() => {
+    if (!supabase) return;
+    const emails = Array.from(
+      new Set(
+        activeLeases.flatMap((lease) => {
+          const tenant = tenantById.get(lease.tenant_id);
+          const coTenant = (lease as any).co_tenant_id ? tenantById.get((lease as any).co_tenant_id) : null;
+          return [tenant?.email, coTenant?.email].filter(Boolean) as string[];
+        })
+      )
+    );
+    if (!emails.length) { setBouncedEmails(new Map()); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (!token) return;
+        const resp = await fetch("/api/landlord/email-health", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ emails }),
+        });
+        if (!resp.ok || cancelled) return;
+        const json = await resp.json();
+        setBouncedEmails(new Map(Object.entries(json.issues || {})));
+      } catch {
+        // best-effort — une alerte en moins ne doit jamais bloquer le reste du dashboard
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeLeases, tenantById]);
+
   // ── Conformité inventaire LMNP ────────────────────────────────────────
   // Unité = un lot pour un immeuble qui en a un de meublé, sinon le bien
   // lui-même — chaque lot d'un immeuble a sa propre conformité, un lot loué nu
@@ -1206,6 +1246,34 @@ export function SectionDashboard({
       });
     }
 
+    const EMAIL_ISSUE_LABEL: Record<string, string> = {
+      bounced: "n'existe plus ou refuse les emails (bounce définitif)",
+      complained: "a signalé vos emails comme spam",
+      failed: "n'a pas pu recevoir le dernier email envoyé",
+    };
+    for (const lease of activeLeases) {
+      const tenant = tenantById.get(lease.tenant_id);
+      const coTenant = (lease as any).co_tenant_id ? tenantById.get((lease as any).co_tenant_id) : null;
+      const propertyLabel = leasePropertyLabel(lease);
+      for (const [person, email] of [
+        [tenant?.full_name || (lease as any).tenant_name || "Le locataire", tenant?.email],
+        [coTenant?.full_name || (lease as any).co_tenant_name || "Le co-locataire", coTenant?.email],
+      ] as const) {
+        if (!email) continue;
+        const issue = bouncedEmails.get(email.toLowerCase());
+        if (!issue) continue;
+        actions.push({
+          id: `email-bounced-${lease.id}-${email}`,
+          tone: "red",
+          title: "Email qui ne délivre plus",
+          desc: `${propertyLabel} · ${email} (${person}) ${EMAIL_ISSUE_LABEL[issue.eventType] || "a un problème de délivrabilité"} — quittances et relances ne lui parviennent plus depuis.`,
+          onClick: () => onNavigateDeep?.("baux", { leaseId: lease.id }),
+          cta: "Corriger l'adresse",
+          leaseId: lease.id,
+        });
+      }
+    }
+
     // Obligation légale (art. 7g loi du 6 juillet 1989) pour une résidence
     // principale, nue ou meublée, y compris bail mobilité. Une date (pas un
     // simple booléen) : l'attestation doit être renouvelée chaque année.
@@ -1521,6 +1589,7 @@ export function SectionDashboard({
     activeLeases,
     alertSnoozes,
     alerts,
+    bouncedEmails,
     currentMonthReceipts.length,
     incompletePayments,
     lateCount,

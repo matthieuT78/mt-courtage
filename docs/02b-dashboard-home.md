@@ -19,7 +19,11 @@
 
 ## Le moteur `priorityActions` (alertes du cockpit)
 
-Génère une liste de cartes d'action (`tone`, `title`, `desc`, `cta`, `onClick` → `onNavigateDeep`) à partir de règles indépendantes parcourant `activeLeases`/`properties`/`tenants`. Exemples de règles identifiées : bail actif sans contrat généré (exclut les biens délégués `bail_edl`), dépôt de garantie non encaissé.
+Génère une liste de cartes d'action (`tone`, `title`, `desc`, `cta`, `onClick` → `onNavigateDeep`) à partir de règles indépendantes parcourant `activeLeases`/`properties`/`tenants`. Exemples de règles identifiées : bail actif sans contrat généré (exclut les biens délégués `bail_edl`), dépôt de garantie non encaissé, email locataire/co-locataire qui ne délivre plus (`email_delivery_issues`, voir [docs/00-data-model.md](00-data-model.md)).
+
+### ✅ 2026-12-06 : une règle peut dépendre d'un fetch asynchrone — pattern à part, pas dans le `useMemo`
+
+Toutes les règles plus haut sont des calculs purement synchrones sur des props déjà chargées. La règle "email qui ne délivre plus" est la première à dépendre d'un appel serveur (`POST /api/landlord/email-health`, qui vérifie les adresses locataire/co-locataire des baux actifs contre `email_delivery_issues`). Plutôt que de rendre le `useMemo` de `priorityActions` lui-même asynchrone, le fetch vit dans son propre `useState`/`useEffect` (`bouncedEmails`, juste avant le `useMemo`), dont le résultat est simplement ajouté aux dépendances du `useMemo` — même pattern que `openPropertyEvents`/`eventsRefreshKey` un peu plus haut dans le fichier. Toute future règle qui dépend d'un appel réseau doit suivre ce même pattern, pas rendre `priorityActions` async.
 
 Points de conception à connaître avant d'ajouter une règle :
 - **Ne pas dupliquer l'information déjà couverte par la bannière de mise en route** — un commentaire explicite dans le code signale que ça a déjà produit deux cartes identiques à la suite par le passé (`onboardingIncomplete` n'est volontairement pas remonté en action séparée).

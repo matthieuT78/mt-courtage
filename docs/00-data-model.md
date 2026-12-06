@@ -404,6 +404,22 @@ Colonnes connues : `tenant_id`, `landlord_user_id`, `status`, `invited_email`, `
 
 ---
 
+## `email_delivery_issues` (bounce/plainte Resend — ajouté le 2026-12-06)
+
+Colonnes connues : `email`, `event_type` (`bounced` | `complained` | `failed`), `resend_email_id`, `subject`, `occurred_at`, `raw_payload`.
+
+Resend sait en interne qu'une adresse ne délivre plus (dashboard "Suppressed" après un bounce définitif ou une plainte spam), mais rien ne le remontait au bailleur avant cette table — une quittance ou une relance pouvait échouer indéfiniment sans que personne ne s'en rende compte (repéré sur contact@lokt.fr, quittance jamais reçue par un locataire). **Pas de RLS client** : écrite uniquement par le webhook (service role, signature Svix vérifiée avant insertion), lue uniquement par `email-health.ts` qui ne renvoie qu'un statut oui/non pour des adresses déjà fournies par l'appelant — jamais la liste des adresses elle-même.
+
+Nécessite une étape manuelle côté Resend (hors code) : créer un webhook pointant vers `/api/webhooks/resend`, événements `email.bounced` / `email.complained` / `email.failed`, et renseigner le secret de signature dans `RESEND_WEBHOOK_SECRET`.
+
+### Consommateurs connus
+
+- `pages/api/webhooks/resend.ts` → écriture (vérifie la signature Svix avant tout insert)
+- `pages/api/landlord/email-health.ts` → lecture (fenêtre glissante de 90 jours, la plus récente occurrence par adresse)
+- `components/landlord/sections/SectionDashboard.tsx` → `priorityActions`, règle "Email qui ne délivre plus" (tone `red`, une carte par lease/email concerné), voir [docs/02b-dashboard-home.md](02b-dashboard-home.md)
+
+---
+
 ## Entités pas encore cataloguées ici
 
 Dès qu'une section à rédiger touche une table/fonction utilisée par ≥ 2 domaines (ex. `widget_prospects` / `widget_agencies` pour le widget B2B, les tables de messagerie, le modèle de candidature), l'ajouter dans ce fichier à cette occasion plutôt que de la documenter uniquement dans la section où elle apparaît en premier.
