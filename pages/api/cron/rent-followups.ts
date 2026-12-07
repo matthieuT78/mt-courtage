@@ -97,6 +97,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           continue;
         }
 
+        // Un token dont la période n'a même pas encore commencé ne doit
+        // jamais déclencher de relance "avez-vous bien reçu le loyer" —
+        // ça n'a pas de sens avant l'échéance elle-même (cf. incident du
+        // 2026-12-07 : un token de test créé sur une vraie location avec
+        // une période future avait déclenché un vrai email une fois
+        // devenu "assez vieux" selon le seul critère created_at).
+        if (new Date(String(token.period_start)).getTime() > now.getTime()) {
+          skipped++;
+          continue;
+        }
+
         const { data: payment, error: paymentError } = await supabaseAdmin
           .from("rent_payments")
           .select("total_amount,paid_at")
