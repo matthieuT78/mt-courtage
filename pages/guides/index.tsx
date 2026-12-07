@@ -35,7 +35,7 @@ const CATEGORY_COLORS: Record<GuideCategory, { bg: string; text: string; border:
 export default function GuidesIndexPage() {
   const metaTitle = "Guide du bailleur : mettre en location et gérer un logement | lokt.fr";
   const description =
-    "14 guides bailleur : du DPE au départ du locataire, plus un guide complet sur la déclaration fiscale des revenus locatifs (LMNP, nu, Pinel). Checklists incluses.";
+    "17 guides bailleur : du DPE au départ du locataire, avec 4 guides dédiés à la fiscalité (déclaration, LMNP/LMP, déficit foncier). Checklists incluses.";
 
   return (
     <div className="min-h-screen bg-[#f7f7fb] text-slate-950">
@@ -58,7 +58,7 @@ export default function GuidesIndexPage() {
             Louer proprement, sans perdre le fil.
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">
-            14 guides pratiques organisés dans l'ordre du bail — de la mise en location au départ du locataire, plus un guide complet sur la fiscalité. Chaque guide contient les points de contrôle, les règles clés et une checklist opérationnelle.
+            17 guides pratiques organisés dans l'ordre du bail — de la mise en location au départ du locataire, avec 4 guides dédiés à la fiscalité (déclaration, LMNP/LMP, déficit foncier). Chaque guide contient les points de contrôle, les règles clés et une checklist opérationnelle.
           </p>
 
           {/* Lifecycle pills */}

@@ -267,4 +267,4 @@ Le syndic établit chaque année un décompte distinguant charges récupérables
 
 ---
 
-*Gérez les provisions sur charges et les régularisations annuelles pour chaque bien de votre parc depuis votre [espace bailleur lokt.fr](/outil-gestion-locative).*
+*Gérez les provisions sur charges et les régularisations annuelles pour chaque bien de votre parc depuis votre [espace bailleur lokt.fr](/outil-gestion-locative). Pour la méthode étape par étape, voir le [guide de régularisation des charges annuelles](/guides/charges-regularisation-annuelle).*

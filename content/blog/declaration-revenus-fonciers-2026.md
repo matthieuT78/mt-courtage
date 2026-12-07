@@ -282,4 +282,6 @@ Oui, même à un proche. Si le loyer est significativement inférieur au marché
 - [IRL 2026 : indice de référence des loyers, calcul et révision du loyer](/blog/irl-indice-reference-loyers-2026)
 - [GLI 2026 : assurance loyers impayés — fonctionnement, coût et comparatif](/blog/assurance-loyers-impayes-gli-2026)
 - [Gestion locative sans agence : le guide complet](/blog/gestion-locative-sans-agence)
+- [Guide : déclarer ses revenus locatifs](/guides/declarer-revenus-locatifs) — la checklist complète avant de déclarer
+- [Guide : checklist de déclaration annuelle du bailleur](/guides/checklist-declaration-annuelle-bailleur) — tous les documents à réunir avant la campagne de déclaration
 - [Outil de gestion locative gratuit — baux, loyers, quittances et finance](/outil-gestion-locative)

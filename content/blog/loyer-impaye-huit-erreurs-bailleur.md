@@ -61,4 +61,6 @@ Un propriétaire organisé peut parfaitement conduire les premières étapes : r
 
 Un impayé bien traité reste un mauvais trimestre. Mal traité, il devient une mauvaise année. La différence tient presque toujours à ces huit points.
 
+Pour la procédure complète, étape par étape, voir le [guide loyers impayés](/guides/loyers-impayes-procedure).
+
 *Textes cités : loi n° 89-462 du 6 juillet 1989, articles 4, 7-1 et 24 ; loi n° 2023-668 du 27 juillet 2023 ; Code des procédures civiles d'exécution, articles L. 153-1, L. 412-1 et L. 412-6 ; Code pénal, article 226-4-2.*

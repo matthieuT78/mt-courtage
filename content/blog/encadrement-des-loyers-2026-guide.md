@@ -296,5 +296,6 @@ L'encadrement des loyers n'est pas un simple plafond indicatif : c'est un dispos
 
 - [Calcul de révision du loyer avec l'IRL](/revision-loyer-irl) — pour la révision annuelle en cours de bail, à combiner avec le plafond de référence si applicable
 - [Modèle de notification de révision de loyer](/modele-notification-revision-loyer) — courrier à envoyer au locataire
+- [Guide : fixer son loyer](/guides/fixer-son-loyer) — la méthode complète, encadrement inclus
 
 *Suivez le loyer, les révisions et les échéances de chaque bien de votre parc depuis votre [espace bailleur lokt.fr](/outil-gestion-locative).*

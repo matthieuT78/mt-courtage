@@ -161,5 +161,6 @@ Il n'existe pas de formulaire obligatoire, mais la notification doit mentionner 
 
 - [Révision de loyer IRL en ligne](/revision-loyer-irl) — calculez automatiquement le nouveau loyer selon l'IRL en vigueur
 - [Modèle de notification de révision de loyer](/modele-notification-revision-loyer) — lettre type à envoyer à votre locataire
+- [Guide quittance et révision IRL](/guides/quittances-revision-irl) — la checklist complète, étape par étape
 
 *Gérez vos révisions de loyer automatiquement pour chaque bien de votre parc avec notre [outil de gestion locative](/outil-gestion-locative).*

@@ -238,4 +238,4 @@ Via le formulaire **2044** (régime réel foncier), joint à votre déclaration 
 
 ---
 
-*Estimez la rentabilité nette d'un investissement locatif avec travaux — charges, fiscalité et cash-flow inclus — avec notre [simulateur de rendement locatif](/investissement).*
+*Estimez la rentabilité nette d'un investissement locatif avec travaux — charges, fiscalité et cash-flow inclus — avec notre [simulateur de rendement locatif](/investissement). Pour la méthode de calcul et de déclaration détaillée, voir le [guide déficit foncier](/guides/deficit-foncier-calcul-declaration).*

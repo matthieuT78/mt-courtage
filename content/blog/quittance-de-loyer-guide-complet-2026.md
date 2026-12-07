@@ -270,5 +270,6 @@ La quittance de loyer est un document simple à produire, mais rigoureux dans so
 
 - [Modèle de quittance de loyer PDF gratuit](/modele-quittance-loyer-pdf) — mentions à jour, paiement complet et reçu partiel
 - [Dépôt de garantie : restitution et litiges](/blog/depot-de-garantie-restitution-delais-retenues) — bien distinguer quittance mensuelle et dépôt de garantie
+- [Guide quittance et révision IRL](/guides/quittances-revision-irl) — la checklist complète, étape par étape
 
 *Générez automatiquement vos quittances chaque mois, dès qu'un loyer est marqué comme encaissé, depuis votre [espace bailleur lokt.fr](/outil-gestion-locative).*

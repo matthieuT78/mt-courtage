@@ -91,6 +91,6 @@ Un studio meublé loué 650 €/mois, soit 7 800 € de recettes annuelles, fina
 
 ---
 
-*Pour le cadre complet du statut (conditions, choix du régime, amortissements), voir le [guide complet LMNP 2026](/blog/lmnp-guide-complet-2026). Pour le détail des charges déductibles en régime réel, voir [charges déductibles en LMNP réel](/blog/charges-deductibles-lmnp-regime-reel).*
+*Pour le cadre complet du statut (conditions, choix du régime, amortissements), voir le [guide complet LMNP 2026](/blog/lmnp-guide-complet-2026). Pour le détail des charges déductibles en régime réel, voir [charges déductibles en LMNP réel](/blog/charges-deductibles-lmnp-regime-reel). Pour la checklist complète avant de déclarer, voir le [guide : déclarer ses revenus locatifs](/guides/declarer-revenus-locatifs).*
 
 *Gérez vos biens meublés, locataires et quittances au même endroit avec [lokt.fr](/gestion-locative-lmnp) — pensé pour le cas LMNP spécifiquement.*

@@ -56,6 +56,34 @@ const GUIDE_BLOG_LINKS: Record<string, Array<{ label: string; href: string }>> =
   "arrivee-locataire-remise-cles": [
     { label: "Assurance habitation locataire : obligations et recours du bailleur", href: "/blog/assurance-habitation-locataire" },
   ],
+  "quittances-revision-irl": [
+    { label: "Quittance de loyer 2026 : guide complet", href: "/blog/quittance-de-loyer-guide-complet-2026" },
+    { label: "IRL 2026 : indice de référence des loyers (INSEE)", href: "/blog/irl-indice-reference-loyers-2026" },
+  ],
+  "charges-regularisation-annuelle": [
+    { label: "Charges récupérables 2026 : liste décret 87-713", href: "/blog/charges-locatives-recuperables" },
+  ],
+  "loyers-impayes-procedure": [
+    { label: "Loyer impayé 2026 : que faire étape par étape", href: "/blog/loyer-impaye-que-faire" },
+    { label: "Loyer impayé : 8 erreurs qui rallongent la procédure", href: "/blog/loyer-impaye-huit-erreurs-bailleur" },
+  ],
+  "fixer-son-loyer": [
+    { label: "Encadrement des loyers 2026 : guide complet", href: "/blog/encadrement-des-loyers-2026-guide" },
+  ],
+  "declarer-revenus-locatifs": [
+    { label: "Déclaration revenus fonciers 2026 : guide complet", href: "/blog/declaration-revenus-fonciers-2026" },
+    { label: "Formulaire 2042 LMNP 2026 : lequel remplir, micro-BIC ou réel", href: "/blog/formulaire-2042-lmnp" },
+  ],
+  "passer-lmnp-lmp-demarches": [
+    { label: "LMNP vs LMP 2026 : basculer en loueur meublé professionnel", href: "/blog/lmnp-vs-lmp-statut-loueur-professionnel" },
+  ],
+  "deficit-foncier-calcul-declaration": [
+    { label: "Déficit foncier 2026 : réduire ses impôts", href: "/blog/deficit-foncier-reduire-impots" },
+  ],
+  "checklist-declaration-annuelle-bailleur": [
+    { label: "Déclaration revenus fonciers 2026 : guide complet", href: "/blog/declaration-revenus-fonciers-2026" },
+    { label: "Formulaire 2042 LMNP 2026 : lequel remplir, micro-BIC ou réel", href: "/blog/formulaire-2042-lmnp" },
+  ],
 };
 
 export default function GuideArticlePage({ guide }: Props) {
