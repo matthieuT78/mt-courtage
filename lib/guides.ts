@@ -804,6 +804,18 @@ export const GUIDES: GuideArticle[] = [
           "Mentions obligatoires : loyer, charges, période, bailleur et locataire.",
         ],
       },
+      {
+        title: "Comment lokt vous aide",
+        paragraphs: [
+          "L'état des lieux d'entrée réalisé dans lokt.fr se fait pièce par pièce, avec des listes d'éléments pré-remplies par type de pièce et des photos directement jointes à chaque observation — pas besoin de jongler entre un carnet papier et un appareil photo séparé.",
+          "Si le logement nécessite l'inventaire LMNP (mobilier obligatoire pour une location meublée), les éléments requis sont synchronisés automatiquement dans le même état des lieux : l'entrée sert à la fois de constat des lieux et de preuve de conformité LMNP, sans double saisie.",
+        ],
+        bullets: [
+          "État des lieux d'entrée guidé, pièce par pièce, avec photos jointes aux observations.",
+          "Inventaire LMNP synchronisé automatiquement quand le bail l'exige.",
+          "Signature électronique et rapport final en PDF, rattachés au bail.",
+        ],
+      },
     ],
     checklist: [
       "Bail et annexes signés",

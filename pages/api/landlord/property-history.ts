@@ -23,7 +23,7 @@ type HistoryEvent = {
   date: string;
   tone: "good" | "warn" | "idle";
   text: string;
-  source: "lease" | "payment" | "reminder" | "finance" | "event";
+  source: "lease" | "payment" | "reminder" | "finance" | "event" | "inventory";
   receiptId?: string;
   eventId?: string;
   description?: string;
@@ -35,6 +35,9 @@ type HistoryEvent = {
   kind?: string;
   title?: string;
   transactionId?: string;
+  // Source "inventory" uniquement — permet au client d'appeler
+  // /api/inventory/pdf-url pour proposer le téléchargement du PDF.
+  reportId?: string;
 };
 
 const EVENT_KIND_LABELS: Record<string, string> = {
@@ -89,12 +92,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq("property_id", propertyId);
     eventQuery = lotId ? eventQuery.eq("lot_id", lotId) : eventQuery.is("lot_id", null);
 
+    // inventory_reports n'a pas de colonne lot_id (un EDL "standalone" se
+    // rattache directement à property_id) — pour éviter de le faire
+    // apparaître sous chaque lot d'un immeuble, on ne récupère les reports
+    // standalone que pour l'appel au niveau du bien (lotId absent). Les
+    // reports rattachés à un bail (lease_id) restent eux correctement
+    // scopés via leaseIds, déjà filtré par lot plus haut.
+    const inventoryFilters: string[] = [];
+    if (leaseIds.length) inventoryFilters.push(`lease_id.in.(${leaseIds.join(",")})`);
+    if (!lotId) inventoryFilters.push(`and(attachment_status.eq.standalone,property_id.eq.${propertyId})`);
+    let inventoryQuery = inventoryFilters.length
+      ? supabaseAdmin
+          .from("inventory_reports")
+          .select("id, lease_id, tenant_id, report_type, status, performed_at, occupant_label, created_at")
+          .eq("user_id", auth.userId)
+          .in("status", ["ready", "signed", "archived"])
+          .or(inventoryFilters.join(","))
+      : null;
+
     const [
       { data: tenants, error: tenantsError },
       { data: payments, error: paymentsError },
       { data: reminders, error: remindersError },
       { data: transactions, error: transactionsError },
       { data: manualEvents, error: manualEventsError },
+      { data: inventoryReports, error: inventoryReportsError },
     ] = await Promise.all([
       tenantIds.length
         ? supabaseAdmin.from("tenants").select("id, full_name, first_name, last_name").in("id", tenantIds)
@@ -107,12 +129,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         : Promise.resolve({ data: [], error: null }),
       supabaseAdmin.from("transactions").select("id, lease_id, occurred_at, direction, amount, category, label, receipt_id").eq("user_id", auth.userId).eq("property_id", propertyId),
       eventQuery,
+      inventoryQuery || Promise.resolve({ data: [], error: null }),
     ]);
     if (tenantsError) throw tenantsError;
     if (paymentsError) throw paymentsError;
     if (remindersError) throw remindersError;
     if (transactionsError) throw transactionsError;
     if (manualEventsError) throw manualEventsError;
+    if (inventoryReportsError) throw inventoryReportsError;
 
     const linkedTxIds = Array.from(new Set((manualEvents || []).map((ev) => ev.transaction_id).filter(Boolean)));
     const { data: linkedTxs, error: linkedTxsError } = linkedTxIds.length
@@ -224,6 +248,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         kind: ev.kind,
         title: ev.title,
         transactionId: ev.transaction_id || undefined,
+      });
+    }
+
+    for (const report of inventoryReports || []) {
+      const lease = report.lease_id ? leaseById.get(report.lease_id) : null;
+      const occupant = lease ? tenantName(lease.tenant_id) : report.occupant_label || "Occupant";
+      const label = report.report_type === "exit" ? "État des lieux de sortie" : "État des lieux d'entrée";
+      events.push({
+        date: report.performed_at || report.created_at,
+        tone: "idle",
+        text: `${label} finalisé (${occupant})`,
+        source: "inventory",
+        reportId: report.id,
       });
     }
 

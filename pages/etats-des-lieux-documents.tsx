@@ -254,6 +254,15 @@ export default function EtatsDesLieuxDocumentsPage() {
                 <p className="mt-3 text-sm leading-6 text-emerald-50">
                   Le document doit permettre une comparaison objective entre l’entrée et la sortie. La précision compte plus que la longueur.
                 </p>
+                <a
+                  href="/documents/modele-etat-des-lieux-lokt.pdf"
+                  download
+                  className="mt-5 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-50"
+                >
+                  <DocumentArrowDownIcon className="h-4 w-4" />
+                  Télécharger le modèle gratuit (PDF)
+                </a>
+                <p className="mt-2 text-[0.72rem] text-emerald-200">Modèle vierge à remplir à la main, sans inscription.</p>
               </div>
               <div className="grid gap-2 p-5 sm:grid-cols-2 sm:p-6">
                 {checklist.map((item) => (

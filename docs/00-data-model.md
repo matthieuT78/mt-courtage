@@ -336,6 +336,26 @@ Même garde-fou que `property_events.transaction_id` et que `transaction_documen
 
 ---
 
+## `inventory_reports` (états des lieux d'entrée/sortie) + `inventory_rooms`/`inventory_items`/`inventory_photos`
+
+Colonnes connues sur `inventory_reports` : `id`, `user_id`, `lease_id` (nullable), `report_type` ∈ `entry`/`exit`, `status` ∈ `draft`/`ready`/`signed`/`archived`, `attachment_status` ∈ `attached`/`standalone` (défaut `attached`), `property_id`/`tenant_id` (nullable, snapshot pour un report standalone), `property_label`/adresse/`occupant_label`/`occupant_email`/`occupant_phone` (snapshot standalone), `performed_at`, `performed_place`, `counters_json`, `general_notes`, `pdf_url` (format `"bucket:path"`), `document_source` ∈ `generated`/`external`, `original_file_name`. **Pas de colonne `lot_id`** — un report standalone se rattache directement à `property_id`, jamais à un lot précis. Détail fonctionnel complet (wizard, comparaison entrée/sortie, intégration LMNP) : [docs/02q-etat-des-lieux.md](02q-etat-des-lieux.md).
+
+### Verrouillage une fois signé/archivé
+
+Même vocabulaire que `lease_contract_documents.status` (voir plus bas) : une fois `status` à `signed` ou `archived`, le report est verrouillé — RLS (`20260718120000_edl_standalone_and_rls_fix.sql`) et client bloquent toute modification. `pages/api/inventory/pdf-url.ts` applique la même règle à l'inverse : le PDF n'est accessible que si `status` ∈ `ready`/`signed`/`archived` (jamais `draft`, le document n'est pas encore finalisé).
+
+### Consommateurs connus
+
+- `components/landlord/sections/SectionEtatDesLieux.tsx` → assistant de création (wizard 4 étapes), comparaison entrée/sortie au niveau élément (`degradedItemsCount`), upload externe (huissier), lecture/écriture complète
+- `pages/api/inventory/pdf.ts` → génère le PDF via Chromium headless, upload storage, met à jour `pdf_url`
+- `pages/api/inventory/pdf-url.ts` → URL signée de téléchargement, refuse si `status = draft`
+- `pages/api/inventory/send-to-tenant.ts` → email au locataire avec lien vers le PDF, gated par `planAllowsDocumentSharing`
+- `pages/api/signatures/create.ts` → signature électronique, même infrastructure que `lease_contract_documents` (voir [docs/04-signature-electronique.md](04-signature-electronique.md))
+- `lib/landlord/lmnpInventory.ts` → à la création d'un EDL d'entrée sur un bail qui nécessite l'inventaire LMNP, synchronise automatiquement les éléments obligatoires dans `inventory_items` (`is_lmnp_required`)
+- `pages/api/landlord/property-history.ts` → ✅ ajouté le 2026-12-08 (gap trouvé en audit) : lecture seule, source `"inventory"`, reports `lease_id in leaseIds` (scopé par lot via les baux) + reports standalone `property_id = propertyId` uniquement quand `!lotId` (pas de colonne `lot_id` sur cette table). Seuls `ready`/`signed`/`archived` affichés. Voir [docs/02c-biens.md](02c-biens.md)
+
+---
+
 ## `property_finance`
 
 Colonnes connues : `property_id`, `purchase_price`, `loan_rate_percent`, `loan_amount`.

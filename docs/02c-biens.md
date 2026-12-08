@@ -1,6 +1,6 @@
 # Cockpit bailleur — onglet Biens
 
-> Entités partagées utilisées dans cette section — voir [docs/00-data-model.md](00-data-model.md) : `properties`, `property_lots` (✅ gap de gating corrigé le 2026-12-01 : trigger serveur ajouté sur `property_lots`), `leases` (✅ `isLeaseCurrent` consolidée le 2026-12-02 dans `isLeaseActiveOn()` partagé — voir `00-data-model.md`), `rent_payments`, `tenant_payment_reminder_sends`, `transactions`, `rent_receipts`, `property_events` (ces cinq dernières via l'historique ci-dessous), `subscriptions` (précédent de dérive à 3 sources sur la limite de biens).
+> Entités partagées utilisées dans cette section — voir [docs/00-data-model.md](00-data-model.md) : `properties`, `property_lots` (✅ gap de gating corrigé le 2026-12-01 : trigger serveur ajouté sur `property_lots`), `leases` (✅ `isLeaseCurrent` consolidée le 2026-12-02 dans `isLeaseActiveOn()` partagé — voir `00-data-model.md`), `rent_payments`, `tenant_payment_reminder_sends`, `transactions`, `rent_receipts`, `property_events`, `inventory_reports` (ces six dernières via l'historique ci-dessous), `subscriptions` (précédent de dérive à 3 sources sur la limite de biens).
 
 `components/landlord/sections/SectionBiens.tsx` (2555 lignes). CRUD des biens du bailleur : création/édition, immeubles multi-lots, photos, DPE/GES, services délégués à une agence.
 
@@ -57,6 +57,12 @@ Une confirmation de paiement écrit à la fois `rent_payments` (`paid_at` = jour
 **Corrigé** dans `property-history.ts` : les transactions `category = "rent"` avec un `receipt_id` sont matchées aux lignes `rent_payments` via `lease_id` + `period_end === occurred_at` (les deux écritures partagent cette date, écrites par le même appel de confirmation). La transaction correspondante est consommée (exclue de la boucle `finance`) et son `receiptId` est porté par la ligne `payment` unique, datée du jour réel de paiement. **Ne touche ni Finance ni Performance** — leur propre date comptable (fin de période) reste inchangée, cette fusion ne concerne que l'affichage de ce fil chronologique.
 
 **Relances impayé** : la branche `tenant_payment_reminder_sends` est câblée dès la Phase 1 (pas une extension à venir) — si rien n'apparaît pour un bail donné, c'est qu'aucune relance n'a jamais été déclenchée pour ce bail (loyer toujours payé à l'heure), pas un trou de la fonctionnalité.
+
+### ✅ Gap corrigé le 2026-12-08 : l'état des lieux n'apparaissait jamais dans l'historique
+
+Repéré lors d'un audit de la section État des lieux : contrairement aux courriers (mise en demeure, voir `00-data-model.md`) et aux événements manuels, un EDL signé ou archivé (`inventory_reports`) n'était jamais fusionné dans `property-history.ts` — l'un des documents les plus significatifs du cycle de vie d'un bail restait invisible dans le fil chronologique du bien.
+
+**Corrigé** : nouvelle source `"inventory"`, lue en parallèle des quatre autres (`Promise.all`). Deux cas scopés différemment : un report rattaché à un bail (`lease_id`) est filtré via les `leaseIds` déjà résolus pour ce bien/lot (donc correctement scopé par lot pour un immeuble) ; un report **standalone** (`attachment_status = 'standalone'`, pas de `lot_id` en base sur cette table) n'est inclus que pour l'appel au niveau du bien (`!lotId`), pour ne pas le faire apparaître sous chaque lot d'un immeuble. Seuls les statuts `ready`/`signed`/`archived` sont affichés (jamais un `draft`, cohérent avec la règle déjà appliquée par `pages/api/inventory/pdf-url.ts`). La ligne est un vrai bouton de téléchargement (`downloadInventoryPdf(reportId)` → `GET /api/inventory/pdf-url`), même pattern que `downloadReceipt` pour les quittances.
 
 ### Phase 2 : déclaration manuelle d'événements (`property_events`)
 

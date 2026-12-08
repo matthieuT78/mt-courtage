@@ -13,6 +13,7 @@ import {
   BellAlertIcon,
   BuildingOffice2Icon,
   ChartBarIcon,
+  CheckBadgeIcon,
   ChevronDownIcon,
   ClockIcon,
   CubeIcon,
@@ -450,7 +451,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     date: string;
     tone: "good" | "warn" | "idle";
     text: string;
-    source: "lease" | "payment" | "reminder" | "finance" | "event";
+    source: "lease" | "payment" | "reminder" | "finance" | "event" | "inventory";
     receiptId?: string;
     eventId?: string;
     description?: string;
@@ -459,6 +460,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     kind?: string;
     title?: string;
     transactionId?: string;
+    reportId?: string;
   };
   const EVENT_STATUS_STEPS: { value: string; label: string }[] = [
     { value: "ouvert", label: "Ouvert" },
@@ -474,6 +476,7 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
   const [historyPanelVisible, setHistoryPanelVisible] = useState(false);
   const [historyById, setHistoryById] = useState<Map<string, HistoryEvent[] | "loading" | "error">>(new Map());
   const [receiptDownload, setReceiptDownload] = useState<Map<string, "loading" | "error">>(new Map());
+  const [inventoryDownload, setInventoryDownload] = useState<Map<string, "loading" | "error">>(new Map());
   const [updatingEventStatusId, setUpdatingEventStatusId] = useState<string | null>(null);
   const [attachmentUploadingEventId, setAttachmentUploadingEventId] = useState<string | null>(null);
   const [attachmentDownload, setAttachmentDownload] = useState<Map<string, "loading" | "error">>(new Map());
@@ -866,6 +869,30 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
     reminder: { icon: BellAlertIcon, bg: "bg-amber-50", text: "text-amber-600" },
     finance: { icon: DocumentTextIcon, bg: "bg-sky-50", text: "text-sky-600" },
     event: { icon: WrenchScrewdriverIcon, bg: "bg-violet-50", text: "text-violet-600" },
+    inventory: { icon: CheckBadgeIcon, bg: "bg-teal-50", text: "text-teal-600" },
+  };
+
+  const downloadInventoryPdf = async (reportId: string) => {
+    setInventoryDownload((prev) => new Map(prev).set(reportId, "loading"));
+    try {
+      if (!supabase) throw new Error("Supabase non initialisé.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Session expirée.");
+      const resp = await fetch(`/api/inventory/pdf-url?reportId=${encodeURIComponent(reportId)}&userId=${encodeURIComponent(userId)}&download=1`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json?.signedUrl) throw new Error(json?.error || "Téléchargement impossible.");
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+      setInventoryDownload((prev) => {
+        const next = new Map(prev);
+        next.delete(reportId);
+        return next;
+      });
+    } catch (e: any) {
+      setInventoryDownload((prev) => new Map(prev).set(reportId, "error"));
+    }
   };
 
   useEffect(() => {
@@ -2713,7 +2740,11 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                       const meta = HISTORY_SOURCE_META[ev.source];
                       const EvIcon = meta.icon;
                       const isLast = i === events.length - 1;
-                      const dlState = ev.receiptId ? receiptDownload.get(ev.receiptId) : undefined;
+                      const dlState = ev.receiptId
+                        ? receiptDownload.get(ev.receiptId)
+                        : ev.reportId
+                        ? inventoryDownload.get(ev.reportId)
+                        : undefined;
                       const rowBody = (
                         <div className="min-w-0">
                           <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{formatDateFR(ev.date)}</p>
@@ -2780,6 +2811,25 @@ export function SectionBiens({ userId, properties, propertyLots, leases, tenants
                             >
                               {rowBody}
                               <PencilIcon className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-300 transition group-hover:text-violet-600" aria-hidden="true" />
+                            </button>
+                          ) : ev.reportId ? (
+                            <button
+                              type="button"
+                              onClick={() => downloadInventoryPdf(ev.reportId!)}
+                              disabled={dlState === "loading"}
+                              className={cx(
+                                "group -mt-1.5 flex min-w-0 flex-1 items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50",
+                                isLast ? "mb-0" : "mb-3.5"
+                              )}
+                            >
+                              {rowBody}
+                              <span className="mt-1 shrink-0 text-slate-400 transition group-hover:text-[#635bff]">
+                                {dlState === "loading" ? (
+                                  <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </span>
                             </button>
                           ) : (
                             <div className={cx("min-w-0 flex-1 pb-5", isLast ? "pb-0" : "")}>{rowBody}</div>

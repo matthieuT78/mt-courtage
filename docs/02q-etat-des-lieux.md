@@ -31,3 +31,8 @@ Troisième endroit (après `SectionInventaire.tsx` et le Dashboard) à consommer
 | `lib/landlord/lmnpInventory.ts` | éligibilité/conformité LMNP, réutilisé ici |
 | `pages/api/signatures/create.ts` | signature électronique, réutilisée ici |
 | `components/RepairsGuideCard.tsx` | guide de répartition des réparations (locataire/bailleur), affiché en contexte |
+
+## ✅ Audit du 2026-12-08 : 2 gaps corrigés
+
+- **Historique du bien** : un EDL signé/archivé n'apparaissait jamais dans `pages/api/landlord/property-history.ts`, contrairement aux courriers et événements manuels. Corrigé — voir l'entrée `inventory_reports` dans [docs/00-data-model.md](00-data-model.md) et le détail dans [docs/02c-biens.md](02c-biens.md).
+- **Page publique `/etats-des-lieux-documents`** : son titre/meta promettaient un "modèle" téléchargeable, mais aucun fichier n'était proposé — juste une checklist en texte. Corrigé en ajoutant un vrai modèle PDF vierge téléchargeable sans inscription (`public/documents/modele-etat-des-lieux-lokt.pdf`, généré par `scripts/generate-edl-template-pdf.mjs` — document statique, à relancer manuellement si son contenu doit changer, pas régénéré à la volée).
