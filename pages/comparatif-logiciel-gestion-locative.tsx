@@ -11,34 +11,35 @@ import ReviewsSection from "../components/ReviewsSection";
 const siteUrl = "https://lokt.fr";
 const metaTitle = "Comparatif logiciels gestion locative 2026 | lokt.fr";
 const metaDesc =
-  "Comparatif logiciels de gestion locative 2026 : lokt.fr vs Rentila, BailFacile, Smovin, Gererseul, Homii — fonctionnalités, tarifs et assistant IA.";
+  "Comparatif logiciels de gestion locative 2026 : lokt.fr vs Rentila, Qalimo, BailFacile, Smovin, Gererseul, Homii — fonctionnalités, tarifs et assistant IA.";
 const pageUrl = `${siteUrl}/comparatif-logiciel-gestion-locative`;
 const ogImage = `${siteUrl}/espace-bailleur-lokt.png`;
-const updatedAt = "Septembre 2026";
+const updatedAt = "Décembre 2026";
 
 type Mark = "yes" | "no" | "partial";
 
-// Ordre des colonnes : Excel, Rentila, Smovin, BailFacile, Gererseul, Homii, lokt.fr
+// Ordre des colonnes : Excel, Rentila, Smovin, BailFacile, Gererseul, Homii, Qalimo, lokt.fr
 const criteria: { label: string; marks: Mark[] }[] = [
-  { label: "Gratuit pour démarrer",                              marks: ["yes",     "yes",     "no",      "no",      "yes",     "partial", "yes"]     },
-  { label: "Pensé pour 1 à 10 biens",                           marks: ["partial", "yes",     "partial", "yes",     "partial", "yes",     "yes"]     },
-  { label: "Quittances PDF automatiques",                        marks: ["no",      "yes",     "yes",     "yes",     "yes",     "yes",     "yes"]     },
-  { label: "Suivi des paiements et retards",                     marks: ["partial", "yes",     "yes",     "partial", "partial", "yes",     "yes"]     },
-  { label: "Alertes bailleur (retard, IRL, rappels)",            marks: ["no",      "no",      "partial", "partial", "no",      "partial", "yes"]     },
-  { label: "Relances locataires automatiques",                   marks: ["no",      "partial", "yes",     "no",      "no",      "partial", "yes"]     },
-  { label: "Assistant IA (Loky) qui exécute les actions",                      marks: ["no", "no", "no", "no", "no", "no", "yes"]     },
-  { label: "Baux et documents stockés",                          marks: ["no",      "yes",     "yes",     "yes",     "partial", "yes",     "yes"]     },
-  { label: "Révision IRL automatique",                           marks: ["no",      "partial", "yes",     "partial", "no",      "yes",     "yes"]     },
-  { label: "Dossier de candidature en ligne (lien, scoring, RGPD)", marks: ["no",  "no",      "no",      "no",      "no",      "no",      "yes"]     },
-  { label: "Simulateurs (rentabilité, capacité…)",               marks: ["partial", "no",      "no",      "no",      "no",      "no",      "yes"]     },
-  { label: "LMNP : inventaire, charges, suivi",                  marks: ["no",      "partial", "partial", "partial", "no",      "partial", "yes"]     },
-  { label: "Mise en place en moins de 10 min",                   marks: ["yes",     "yes",     "no",      "yes",     "partial", "yes",     "yes"]     },
-  { label: "Interface claire pour particuliers",                  marks: ["yes",     "yes",     "partial", "yes",     "partial", "yes",     "yes"]     },
-  { label: "Zéro commission sur les loyers",                     marks: ["yes",     "yes",     "yes",     "yes",     "yes",     "yes",     "yes"]     },
+  { label: "Gratuit pour démarrer",                              marks: ["yes",     "yes",     "no",      "no",      "yes",     "partial", "no",      "yes"]     },
+  { label: "Pensé pour 1 à 10 biens",                           marks: ["partial", "yes",     "partial", "yes",     "partial", "yes",     "yes",     "yes"]     },
+  { label: "Quittances PDF automatiques",                        marks: ["no",      "yes",     "yes",     "yes",     "yes",     "yes",     "yes",     "yes"]     },
+  { label: "Suivi des paiements et retards",                     marks: ["partial", "yes",     "yes",     "partial", "partial", "yes",     "yes",     "yes"]     },
+  { label: "Synchronisation bancaire automatique",                marks: ["no",      "no",      "no",      "no",      "no",      "no",      "yes",     "no"]      },
+  { label: "Alertes bailleur (retard, IRL, rappels)",            marks: ["no",      "no",      "partial", "partial", "no",      "partial", "yes",     "yes"]     },
+  { label: "Relances locataires automatiques",                   marks: ["no",      "partial", "yes",     "no",      "no",      "partial", "yes",     "yes"]     },
+  { label: "Assistant IA qui exécute les actions depuis l'app",  marks: ["no",      "no",      "no",      "no",      "no",      "no",      "no",      "yes"]     },
+  { label: "Baux et documents stockés",                          marks: ["no",      "yes",     "yes",     "yes",     "partial", "yes",     "yes",     "yes"]     },
+  { label: "Révision IRL automatique",                           marks: ["no",      "partial", "yes",     "partial", "no",      "yes",     "partial", "yes"]     },
+  { label: "Dossier de candidature en ligne (lien, scoring, RGPD)", marks: ["no",  "no",      "no",      "no",      "no",      "no",      "yes",     "yes"]     },
+  { label: "Simulateurs (rentabilité, capacité, plus-value…)",   marks: ["partial", "no",      "no",      "no",      "no",      "no",      "partial", "yes"]     },
+  { label: "LMNP : inventaire, charges, suivi",                  marks: ["no",      "partial", "partial", "partial", "no",      "partial", "partial", "yes"]     },
+  { label: "Mise en place en moins de 10 min",                   marks: ["yes",     "yes",     "no",      "yes",     "partial", "yes",     "partial", "yes"]     },
+  { label: "Interface claire pour particuliers",                  marks: ["yes",     "yes",     "partial", "yes",     "partial", "yes",     "yes",     "yes"]     },
+  { label: "Zéro commission sur les loyers",                     marks: ["yes",     "yes",     "yes",     "yes",     "yes",     "yes",     "yes",     "yes"]     },
 ];
 
-const columns = ["Tableur Excel", "Rentila", "Smovin", "BailFacile", "Gererseul", "Homii", "lokt.fr"];
-const isLokt = (i: number) => i === 6;
+const columns = ["Tableur Excel", "Rentila", "Smovin", "BailFacile", "Gererseul", "Homii", "Qalimo", "lokt.fr"];
+const isLokt = (i: number) => i === 7;
 
 function MarkIcon({ mark, lokt }: { mark: Mark; lokt: boolean }) {
   if (mark === "yes")
@@ -174,27 +175,52 @@ const tools = [
     verdict: "Homii est un bon choix si vous cherchez une interface moderne sans la complexité de Smovin, et que vous n'avez pas besoin de dossiers de candidature ni de simulateurs. Le tarif mensuel dès le premier bien le rend moins compétitif que lokt.fr pour démarrer.",
   },
   {
+    name: "Qalimo",
+    mono: "Qa",
+    monoColor: "bg-indigo-100 text-indigo-700",
+    price: "Dès 4,90 €/mois/bien · essai 30 jours · pas d'offre gratuite permanente",
+    ideal: "Bailleur qui veut la détection automatique des loyers reçus sans confirmer chaque paiement à la main",
+    pros: [
+      "Synchronisation bancaire automatique (lecture seule, norme DSP2) : détecte le virement du loyer et génère la quittance sans action manuelle",
+      "Dossier de candidature en ligne avec index de confiance pour comparer les profils",
+      "Simulateur de rentabilité locative intégré, avec comparaison de régimes fiscaux",
+      "Accompagnement comptable LMNP/SCI en option (liasse fiscale, transmission électronique)",
+      "Support humain 7j/7",
+      "Connecteur technique (MCP) pour piloter son compte depuis Claude ou ChatGPT",
+    ],
+    cons: [
+      "Plus d'offre gratuite permanente depuis septembre 2026 : seul un essai de 30 jours, ensuite abonnement obligatoire",
+      "Frais additionnels fréquents : signature électronique (2,90 €/document), lettre recommandée (8,50 €/envoi), comptabilité LMNP/SCI (à partir de 399 €)",
+      "Pas de simulateur de capacité d'emprunt ni de plus-value immobilière — seule la rentabilité locative est couverte",
+      "Le connecteur IA pilote des outils externes (Claude, ChatGPT) : pas d'assistant intégré dans l'app qui exécute une action en un message, avec confirmation avant écriture",
+      "Pas d'application mobile native — interface web uniquement",
+      "Temps de saisie initial des biens et baux signalé comme plus long que sur des outils plus simples",
+    ],
+    verdict: "Qalimo est le concurrent le plus souvent cité en tête des comparatifs 2026, porté par sa synchronisation bancaire automatique — un vrai plus pour qui ne veut plus confirmer un paiement à la main. Mais sans offre gratuite permanente et avec des frais additionnels fréquents, le coût réel dépasse vite le tarif affiché. Pour un bailleur qui veut aussi analyser un investissement (capacité d'emprunt, plus-value) sans sortir de l'outil, lokt.fr reste plus complet à budget équivalent.",
+  },
+  {
     name: "lokt.fr",
     mono: null,
     monoColor: "",
     price: "Gratuit (1 logement) · 6,90 €/mois (lokt·one, 2 logements) · 11,90 €/mois (lokt·plus, 15 logements)",
     ideal: "Bailleur particulier avec 1 à 15 biens cherchant gestion, sélection locataire et simulateurs dans un seul outil",
     pros: [
-      "Seul outil du comparatif avec un assistant IA (Loky) qui exécute directement les actions courantes — créer un bail, confirmer un loyer, renvoyer une quittance, relancer un locataire — à partir d'une phrase, avec confirmation avant chaque action",
-      "Seul outil du comparatif avec dossiers de candidature en ligne (lien, scoring automatique, RGPD)",
-      "Simulateurs immobiliers intégrés (rentabilité, capacité d'emprunt, prêt relais, plus-value)",
+      "Seul outil du comparatif avec un assistant IA intégré à l'app (Loky) qui exécute directement les actions courantes — créer un bail, confirmer un loyer, renvoyer une quittance, relancer un locataire — à partir d'une phrase, avec confirmation avant chaque action (Qalimo propose un connecteur vers des IA externes, pas un assistant dans l'app)",
+      "Dossiers de candidature en ligne (lien, scoring automatique, RGPD)",
+      "Simulateurs immobiliers intégrés (rentabilité, capacité d'emprunt, prêt relais, plus-value) — seul outil du comparatif à couvrir les quatre",
       "LMNP complet : inventaire obligatoire, charges meublées, suivi des recettes",
       "Zéro commission sur les loyers, tarif fixe",
       "Mise en place en moins de 10 minutes, gratuit jusqu'à 1 logement sans carte bancaire",
       "Cockpit de performance du parc (score de gestion, occupation, encaissement)",
     ],
     cons: [
+      "Pas de synchronisation bancaire automatique : contrairement à Qalimo, la confirmation d'un loyer reçu reste une action manuelle (en un clic, ou en le disant à Loky) plutôt que détectée automatiquement",
       "Plus récent que Rentila ou Gererseul : moins de recul et de communauté d'utilisateurs établie",
       "Pas d'application mobile native — l'interface web est optimisée mobile mais reste un site, pas une app à installer",
       "Pas d'import automatique depuis un autre outil : la migration se fait manuellement, bien par bien",
       "Signature électronique et portail locataire réservés aux offres payantes",
     ],
-    verdict: "Le choix le plus complet pour un bailleur particulier qui veut piloter tout le cycle — candidature, gestion, investissement — sans multiplier les outils, avec un assistant IA qui exécute les actions plutôt que de se contenter d'y répondre. Si vous cherchez avant tout une application mobile native ou l'historique d'un éditeur installé depuis longtemps, Rentila ou Smovin restent des alternatives valables.",
+    verdict: "Le choix le plus complet pour un bailleur particulier qui veut piloter tout le cycle — candidature, gestion, investissement — sans multiplier les outils, avec un assistant IA qui exécute les actions plutôt que de se contenter d'y répondre. Si vous voulez avant tout ne plus jamais confirmer un paiement à la main, la synchronisation bancaire de Qalimo répond à un besoin différent. Si vous cherchez une application mobile native ou l'historique d'un éditeur installé depuis longtemps, Rentila ou Smovin restent des alternatives valables.",
   },
 ];
 
@@ -244,12 +270,20 @@ const faq = [
     a: "Ça dépend de votre profil. Smovin est plus complet pour des bailleurs professionnels gérant 10+ biens. lokt.fr est plus adapté aux propriétaires particuliers avec 1 à 10 biens : mise en place en moins de 10 minutes, gratuit pour commencer, simulateurs immobiliers intégrés et dossiers de candidature — ce que Smovin n'a pas. Pour la grande majorité des bailleurs indépendants, lokt.fr est suffisant et moins coûteux.",
   },
   {
+    q: "Quelle est la différence entre Qalimo et lokt.fr ?",
+    a: "Qalimo mise tout sur la synchronisation bancaire automatique (lecture seule) : elle détecte un loyer reçu et génère la quittance sans action manuelle — un vrai avantage que lokt.fr n'a pas encore. En échange, Qalimo n'a plus d'offre gratuite permanente depuis septembre 2026 (essai de 30 jours puis abonnement obligatoire, à partir de 4,90 €/mois/bien), avec des frais additionnels fréquents (signature électronique, lettre recommandée, comptabilité LMNP/SCI en option). lokt.fr couvre en plus les simulateurs de capacité d'emprunt et de plus-value (absents chez Qalimo) et un assistant IA intégré à l'app qui exécute les actions à partir d'une phrase — Qalimo propose un connecteur vers des IA externes (Claude, ChatGPT), pas un assistant dans l'app elle-même.",
+  },
+  {
+    q: "lokt.fr propose-t-il une synchronisation bancaire comme Qalimo ?",
+    a: "Pas aujourd'hui. La confirmation d'un loyer reçu se fait en un clic dans l'outil (ou en le disant à Loky), pas par détection automatique du mouvement bancaire. C'est la principale différence fonctionnelle avec Qalimo à date — à mettre en balance avec le reste : simulateurs complets, candidatures en ligne, LMNP et tarif sans frais additionnels cachés.",
+  },
+  {
     q: "Peut-on migrer depuis Rentila ou BailFacile vers lokt.fr ?",
     a: "Oui. La migration se fait manuellement en quelques minutes : vous créez vos biens, ajoutez vos locataires et renseignez les informations de bail. Il n'y a pas d'import automatique depuis Rentila ou BailFacile, mais la simplicité de lokt.fr fait que la saisie initiale prend moins de 15 minutes par bien.",
   },
   {
     q: "Quel logiciel choisir pour la location meublée (LMNP) ?",
-    a: "lokt.fr est conçu pour la location meublée et nue. Il intègre la gestion de l'inventaire obligatoire en meublé, le suivi des charges LMNP et les quittances adaptées. Rentila et BailFacile ont un support LMNP partiel. Smovin couvre le LMNP mais avec une complexité supérieure. Gererseul ne supporte pas le LMNP. Pour un bailleur LMNP particulier, lokt.fr offre le meilleur rapport fonctionnalités / simplicité.",
+    a: "lokt.fr est conçu pour la location meublée et nue. Il intègre la gestion de l'inventaire obligatoire en meublé, le suivi des charges LMNP et les quittances adaptées. Rentila et BailFacile ont un support LMNP partiel. Smovin couvre le LMNP mais avec une complexité supérieure. Qalimo propose un accompagnement comptable LMNP/SCI en option (liasse fiscale), mais sans le suivi d'inventaire obligatoire. Gererseul ne supporte pas le LMNP. Pour un bailleur LMNP particulier, lokt.fr offre le meilleur rapport fonctionnalités / simplicité.",
   },
   {
     q: "Est-ce que lokt.fr est gratuit ?",
@@ -265,7 +299,7 @@ const faq = [
   },
   {
     q: "Est-ce que lokt.fr a un assistant IA ?",
-    a: "Oui, il s'appelle Loky et il est intégré au cockpit bailleur (inclus dès l'offre lokt·one, 6,90 €/mois). Contrairement à un chatbot qui se contente de répondre, Loky exécute directement les actions à partir d'une phrase — créer un bail, confirmer un paiement, générer et envoyer une quittance, relancer un locataire en retard — et demande toujours une confirmation avant d'écrire quoi que ce soit. Aucun des autres outils de ce comparatif (Rentila, Smovin, BailFacile, Gererseul, Homii) ne propose d'assistant équivalent.",
+    a: "Oui, il s'appelle Loky et il est intégré au cockpit bailleur (inclus dès l'offre lokt·one, 6,90 €/mois). Contrairement à un chatbot qui se contente de répondre, Loky exécute directement les actions à partir d'une phrase — créer un bail, confirmer un paiement, générer et envoyer une quittance, relancer un locataire en retard — et demande toujours une confirmation avant d'écrire quoi que ce soit. Aucun des autres outils de ce comparatif (Rentila, Smovin, BailFacile, Gererseul, Homii) ne propose d'assistant équivalent intégré à l'app — Qalimo propose un connecteur technique (MCP) vers des IA externes comme Claude ou ChatGPT, mais pas un assistant dans l'application elle-même.",
   },
   {
     q: "Quelle est la différence entre un logiciel de gestion locative et un tableur ?",
@@ -281,9 +315,9 @@ const schemas = [
     description: metaDesc,
     url: pageUrl,
     inLanguage: "fr-FR",
-    dateModified: "2026-09-28",
+    dateModified: "2026-12-08",
     isPartOf: { "@type": "WebSite", name: "lokt.fr", url: siteUrl },
-    about: ["logiciel de gestion locative", "comparatif gestion locative", "Rentila", "BailFacile", "Smovin", "assistant IA gestion locative"],
+    about: ["logiciel de gestion locative", "comparatif gestion locative", "Rentila", "Qalimo", "BailFacile", "Smovin", "assistant IA gestion locative"],
   },
   {
     "@context": "https://schema.org",
@@ -363,7 +397,7 @@ export default function ComparatifPage() {
             </span>
           </div>
           <h1 className="mt-3 text-3xl font-bold leading-tight text-slate-950 sm:text-4xl">
-            Comparatif logiciels de gestion locative 2026 :<br className="hidden sm:block" /> lokt.fr vs Rentila, BailFacile, Smovin, Gererseul, Homii
+            Comparatif logiciels de gestion locative 2026 :<br className="hidden sm:block" /> lokt.fr vs Rentila, Qalimo, BailFacile, Smovin, Gererseul, Homii
           </h1>
           <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-600">
             Nous avons testé et comparé les principaux outils utilisés par les bailleurs indépendants en France. Voici ce que chaque solution fait bien, ses limites, et pour quel profil elle convient vraiment.
@@ -371,7 +405,7 @@ export default function ComparatifPage() {
           <div className="mt-6 rounded-2xl border border-[#635bff]/20 bg-[#635bff]/5 p-5">
             <p className="text-sm font-semibold text-slate-900">En résumé</p>
             <p className="mt-1.5 text-sm leading-6 text-slate-600">
-              Pour un bailleur particulier gérant 1 à 10 biens, <strong>lokt.fr</strong> est l'option la plus complète : gestion quotidienne, assistant IA qui exécute les actions (Loky), simulateurs immobiliers et dossiers de candidature intégrés — sans frais d'agence ni abonnement élevé. <strong>Rentila</strong> est une alternative gratuite correcte pour un premier bien, sans la sélection en ligne ni les simulateurs. <strong>BailFacile</strong> propose un essai de 7 jours mais aucune offre gratuite permanente. <strong>Smovin</strong> vise les bailleurs professionnels gérant plus de 5 biens. <strong>Gererseul</strong> reste fonctionnel mais vieillissant. <strong>Homii</strong> offre une interface moderne mais sans plan gratuit.
+              Pour un bailleur particulier gérant 1 à 10 biens, <strong>lokt.fr</strong> est l'option la plus complète : gestion quotidienne, assistant IA qui exécute les actions (Loky), simulateurs immobiliers et dossiers de candidature intégrés — sans frais d'agence ni abonnement élevé. <strong>Qalimo</strong> est le concurrent le plus cité en 2026, porté par sa synchronisation bancaire automatique, mais sans offre gratuite permanente ni simulateur de capacité d'emprunt. <strong>Rentila</strong> est une alternative gratuite correcte pour un premier bien, sans la sélection en ligne ni les simulateurs. <strong>BailFacile</strong> propose un essai de 7 jours mais aucune offre gratuite permanente. <strong>Smovin</strong> vise les bailleurs professionnels gérant plus de 5 biens. <strong>Gererseul</strong> reste fonctionnel mais vieillissant. <strong>Homii</strong> offre une interface moderne mais sans plan gratuit.
             </p>
           </div>
 
@@ -391,7 +425,7 @@ export default function ComparatifPage() {
         <section className="mb-14 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-100 px-5 py-4">
             <h2 className="text-base font-bold text-slate-900">Tableau comparatif des fonctionnalités</h2>
-            <p className="mt-0.5 text-xs text-slate-400">Excel · Rentila · Smovin · BailFacile · Gererseul · Homii · lokt.fr</p>
+            <p className="mt-0.5 text-xs text-slate-400">Excel · Rentila · Smovin · BailFacile · Gererseul · Homii · Qalimo · lokt.fr</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-sm">

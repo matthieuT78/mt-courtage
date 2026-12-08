@@ -52,7 +52,7 @@ Bailleurs particuliers gérant 1 à 3 logements en France, investisseurs locatif
 - /widget : simulateurs lokt.fr intégrables gratuitement sur le site d'une agence immobilière
 - /tarifs : offres et tarifs de l'outil de gestion locative (plan gratuit et abonnements payants)
 - /loky-assistant-ia : Loky, l'assistant IA du cockpit bailleur (crée un bail, confirme un paiement, relance un locataire en langage naturel)
-- /guides : 16 guides pratiques bailleur (DPE, bail, choix du locataire, quittances, IRL, dépôt de garantie...)
+- /guides : 17 guides pratiques bailleur (DPE, bail, choix du locataire, quittances, IRL, dépôt de garantie...)
 - /blog : articles immobilier (investissement, crédit, fiscalité, gestion)
 - /donnees : données immobilières de référence France ${periode}
 
