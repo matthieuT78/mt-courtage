@@ -258,6 +258,13 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     return new Set<string>();
   }, [regime, fiscalGroups, pinelPropertyId]);
 
+  // Hypothèses de l'estimation suggérée pour l'amortissement immobilier — volontairement
+  // visibles et modifiables plutôt que cachées dans un calcul : lokt propose un point de
+  // départ raisonnable, pas un calcul par composants (gros-œuvre/toiture/façades...) comme
+  // le ferait un comptable — cf. discussion sur le positionnement "aide", pas "comptable".
+  const [immoTerrainPercent, setImmoTerrainPercent] = useState(15);
+  const [immoDurationYears, setImmoDurationYears] = useState(30);
+
   // Intérêts d'emprunt, assurance emprunteur et CFE sont saisis une fois pour toutes dans
   // Finance (mensualités) mais n'apparaissent jamais dans les transactions importées ci-dessous
   // (aucune catégorie de transaction ne correspond aux intérêts seuls) — sans ce calcul, ces
@@ -282,12 +289,22 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       }
       return sum + toNumber(f.loan_interest_monthly) * 12;
     }, 0);
+    // Estimation simplifiée de l'amortissement annuel du bâtiment : (prix d'achat + frais de
+    // notaire + frais d'agence + travaux) moins la part terrain (non amortissable), divisé par
+    // la durée choisie. Réutilise les mêmes données que Pinel (property_finance), déjà saisies
+    // pour le prêt — jamais redemandées à l'utilisateur.
+    const immoAmortizationAnnual = relevant.reduce((sum, f) => {
+      const acqBase = (f.purchase_price || 0) + (f.notary_fees || 0) + (f.agency_fees || 0) + (f.works || 0);
+      if (acqBase <= 0 || immoDurationYears <= 0) return sum;
+      return sum + (acqBase * (1 - immoTerrainPercent / 100)) / immoDurationYears;
+    }, 0);
     return {
       interestAnnual,
       loanInsuranceAnnual: relevant.reduce((sum, f) => sum + toNumber(f.loan_insurance_monthly) * 12, 0),
       cfeAnnual: relevant.reduce((sum, f) => sum + toNumber(f.cfe_yearly), 0),
+      immoAmortizationAnnual: Math.round(immoAmortizationAnnual),
     };
-  }, [propertyFinance, relevantPropertyIds, year]);
+  }, [propertyFinance, relevantPropertyIds, year, immoTerrainPercent, immoDurationYears]);
 
   const [locationKind, setLocationKind] = useState<LocationKind>("meuble_longue");
   // Recettes
@@ -310,10 +327,18 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
   // appliquée) — remis à false partout où insurance est réinitialisé/rechargé.
   const [loanInsuranceApplied, setLoanInsuranceApplied] = useState(false);
 
-  // LMNP réel : amortissements (mobilier uniquement en non-pro — l'immobilier n'est pas
-  // déductible en LMNP non-professionnel, pas de champ dédié pour cette raison)
+  // LMNP réel : amortissements du mobilier ET du bâtiment (hors terrain), tous deux
+  // déductibles en LMNP non-pro réel sous la même règle (ne peut jamais créer de déficit).
+  // ✅ Correction du 2026-12-08 : l'amortissement immobilier était absent — un commentaire
+  // affirmait à tort que "l'immobilier n'est pas déductible en LMNP non-professionnel",
+  // ce qui est faux (amortissable sur 25-40 ans, seul le terrain ne l'est pas). C'était le
+  // poste le plus sous-estimé de l'outil, souvent bien plus lourd que le mobilier.
   const [amortizationMobilier, setAmortizationMobilier] = useState(0);
-  // Stock d'amortissements non utilisés des exercices précédents (reportés indéfiniment en LMNP non-pro)
+  const [amortizationImmobilier, setAmortizationImmobilier] = useState(0);
+  // Stock d'amortissements non utilisés des exercices précédents (reportés indéfiniment en
+  // LMNP non-pro) — un seul pool blended mobilier+immobilier, pas deux pools séparés : répartir
+  // un plafonnement entre deux catégories d'actifs est un arbitrage comptable réel, sans règle
+  // légale qui l'impose, et lokt ne doit pas se substituer à ce choix.
   const [lmnpCarryForward, setLmnpCarryForward] = useState(0);
 
   // Nu réel : CFE (Cotisation Foncière des Entreprises)
@@ -368,7 +393,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
   // Étape 2 : déficit BIC réel (charges > recettes, hors amortissements) — reportable 10 ans sur BIC non-pro
   const lmnpBicDeficit = Math.min(0, resultBeforeAmort);
   // Étape 3 : amortissements disponibles = mobilier N + stock reporté des années précédentes
-  const amortizationTotal = amortizationMobilier + lmnpCarryForward;
+  const amortizationTotal = amortizationMobilier + amortizationImmobilier + lmnpCarryForward;
   // Étape 4 : amortissements effectivement déduits (plafonnés au résultat disponible)
   const amortizationUsed = Math.min(amortizationTotal, Math.max(0, resultBeforeAmort));
   // Étape 5 : stock à reporter sur N+1 (sans limite de durée)
@@ -423,7 +448,8 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     setGrossRent(0); setChargesRecovered(0); setOtherIncome(0); setDepositReceived(0);
     setInterest(0); setInsurance(0); setLoanInsuranceApplied(false); setPropertyTax(0); setCopro(0);
     setRepairs(0); setManagementFees(0); setUtilities(0); setOtherExpenses(0);
-    setAmortizationMobilier(0); setLmnpCarryForward(0); setCfe(0);
+    setAmortizationMobilier(0); setAmortizationImmobilier(0); setImmoTerrainPercent(15); setImmoDurationYears(30);
+    setLmnpCarryForward(0); setCfe(0);
     setPinelCommitmentYears(6);
     // Pinel : auto-fill depuis la fiche bien + Finance plutôt que vider les champs
     if (isPinel && pinelPropertyId) {
@@ -478,6 +504,9 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       setOtherExpenses(toNumber(d.otherExpenses));
       // Backward compat: anciens dossiers avaient "amortization" (sans split)
       setAmortizationMobilier(toNumber(d.amortizationMobilier ?? d.amortization));
+      setAmortizationImmobilier(toNumber(d.amortizationImmobilier));
+      setImmoTerrainPercent(Number.isFinite(d.immoTerrainPercent) ? (d.immoTerrainPercent as number) : 15);
+      setImmoDurationYears(Number.isFinite(d.immoDurationYears) ? (d.immoDurationYears as number) : 30);
       setLmnpCarryForward(toNumber(d.lmnpCarryForward));
       setCfe(toNumber(d.cfe));
       setPinelAddress(String(d.pinelAddress || ""));
@@ -518,6 +547,9 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
           utilities,
           otherExpenses,
           amortizationMobilier,
+          amortizationImmobilier,
+          immoTerrainPercent,
+          immoDurationYears,
           lmnpCarryForward,
           // Marque explicitement ce report comme saisi par l'utilisateur sur CE dossier
           // (par opposition à un report auto-propagé depuis N-1, voir plus bas) — sert de
@@ -746,8 +778,8 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     if (isNu && !isPinel && realNuBase + 1000 < microFoncierBase)
       list.push({ tone: "amber", text: "Le réel foncier semble plus favorable que le micro-foncier. Vérifiez les charges déductibles." });
 
-    if (regime === "lmnp_reel" && amortizationMobilier === 0 && lmnpCarryForward === 0)
-      list.push({ tone: "amber", text: "LMNP réel sans amortissement mobilier : le résultat est probablement surévalué. Indiquez les amortissements pratiqués." });
+    if (regime === "lmnp_reel" && amortizationMobilier === 0 && amortizationImmobilier === 0 && lmnpCarryForward === 0)
+      list.push({ tone: "amber", text: "LMNP réel sans amortissement mobilier ni immobilier : le résultat est probablement surévalué. Indiquez les amortissements pratiqués (une estimation du bâtiment est suggérée ci-dessous)." });
 
     if (regime === "lmnp_reel" && amortizationDeferred > 0)
       list.push({ tone: "amber", text: `${eur(amortizationDeferred)} d'amortissements non utilisés à reporter sur ${year + 1}. Ce montant sera reporté automatiquement dans le dossier ${year + 1} lors de la sauvegarde.` });
@@ -773,7 +805,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     return list;
   }, [
     depositReceived, isNu, receiptsTotal, isLmnp, realLmnpBase, microBicBase, realNuBase, microFoncierBase,
-    amortizationMobilier, amortizationDeferred, lmnpCarryForward, locationKind,
+    amortizationMobilier, amortizationImmobilier, amortizationDeferred, lmnpCarryForward, locationKind,
     regime, commonCharges, isPinel, pinelAcqPrice, pinelAcqYear, pinelRate, chargesRecovered, interest, isMicro, year,
   ]);
 
@@ -796,6 +828,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       ["Autres charges", csvNum(otherExpenses)],
       ...(regime === "lmnp_reel" ? [
         ["Amortissements mobilier N", csvNum(amortizationMobilier)],
+        ["Amortissements immobilier N (estimation)", csvNum(amortizationImmobilier)],
         ["Amortissements reportés N-1", csvNum(lmnpCarryForward)],
         ["Amortissements total disponibles", csvNum(amortizationTotal)],
         ["Amortissements effectivement déduits", csvNum(amortizationUsed)],
@@ -986,6 +1019,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
         ] as Array<[string, string]> : []),
         ...(regime === "lmnp_reel" ? [
           ["Amortissements mobilier N", eur(amortizationMobilier)],
+          ["Amortissements immobilier N (estimation)", eur(amortizationImmobilier)],
           ["Amortissements reportés N-1", eur(lmnpCarryForward)],
           ["Amortissements effectivement déduits", eur(amortizationUsed)],
           ["Amortissements à reporter N+1", eur(amortizationDeferred)],
@@ -1176,7 +1210,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
 
       {/* Suggestions Finance : intérêts / assurance emprunteur / CFE — jamais couverts par
           l'import de transactions ci-dessus (voir commentaire sur financeEstimates). */}
-      {isReal && !isPinel && (financeEstimates.interestAnnual > 0 || financeEstimates.loanInsuranceAnnual > 0 || financeEstimates.cfeAnnual > 0) && (
+      {isReal && !isPinel && (financeEstimates.interestAnnual > 0 || financeEstimates.loanInsuranceAnnual > 0 || financeEstimates.cfeAnnual > 0 || (isLmnp && financeEstimates.immoAmortizationAnnual > 0)) && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4">
           <p className="text-sm font-semibold text-amber-900">Suggestions depuis vos réglages Finance</p>
           <p className="mt-1 text-xs text-amber-800">
@@ -1209,6 +1243,29 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2">
                 <span className="text-sm text-slate-800">CFE estimée : <strong>{eur(financeEstimates.cfeAnnual)}</strong> (actuellement saisi : {eur(cfe)})</span>
                 <button type="button" onClick={() => setCfe(financeEstimates.cfeAnnual)} className="shrink-0 rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100">Appliquer</button>
+              </div>
+            )}
+            {isLmnp && financeEstimates.immoAmortizationAnnual > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-white px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm text-slate-800">
+                    Amortissement immobilier estimé : <strong>{eur(financeEstimates.immoAmortizationAnnual)}</strong> (actuellement saisi : {eur(amortizationImmobilier)})
+                  </span>
+                  <button type="button" onClick={() => setAmortizationImmobilier(financeEstimates.immoAmortizationAnnual)} className="shrink-0 rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100">Appliquer</button>
+                </div>
+                <p className="mt-2 text-[0.7rem] leading-4 text-slate-500">
+                  Estimation simplifiée = (prix d'achat + frais + travaux) × part amortissable ÷ durée. La méthode par composants de votre comptable (gros-œuvre, toiture, façades...) peut donner un chiffre différent — affinez les hypothèses :
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                  <label className="flex items-center gap-1.5">
+                    Part terrain (non amortissable)
+                    <input type="number" min={0} max={100} value={immoTerrainPercent} onChange={(e) => setImmoTerrainPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="w-16 rounded-lg border border-slate-300 px-2 py-1" />%
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    Durée d'amortissement
+                    <input type="number" min={1} max={60} value={immoDurationYears} onChange={(e) => setImmoDurationYears(Math.max(1, Number(e.target.value) || 1))} className="w-16 rounded-lg border border-slate-300 px-2 py-1" /> ans
+                  </label>
+                </div>
               </div>
             )}
           </div>
@@ -1385,8 +1442,9 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
                   <Field label="Frais de gestion (€)" value={managementFees} onChange={setManagementFees} hint="Honoraires d'agence, frais de comptabilité, adhésion à un centre de gestion agréé..." />
                   <Field label="Eau, électricité, divers (€)" value={utilities} onChange={setUtilities} hint="Charges locatives que vous payez et ne récupérez pas auprès du locataire." />
                   <Field label="Autres charges (€)" value={otherExpenses} onChange={setOtherExpenses} hint="Tout autre frais réel lié à la location non listé ci-dessus." />
-                  {isLmnp && <Field label="Amortissements mobilier N (€)" value={amortizationMobilier} onChange={setAmortizationMobilier} hint="Mobilier et équipements de l'année — déductible en LMNP non-pro (l'immobilier ne l'est pas)." />}
-                  {isLmnp && <Field label="Amortissements reportés N-1 (€)" value={lmnpCarryForward} onChange={setLmnpCarryForward} hint="Stock non utilisé des exercices précédents (reportable sans limite) — pré-rempli automatiquement depuis l'année dernière." />}
+                  {isLmnp && <Field label="Amortissements mobilier N (€)" value={amortizationMobilier} onChange={setAmortizationMobilier} hint="Mobilier et équipements de l'année — amortissable sur 5-10 ans." />}
+                  {isLmnp && <Field label="Amortissements immobilier N (€)" value={amortizationImmobilier} onChange={setAmortizationImmobilier} hint="Bâtiment hors terrain, amortissable sur 25-40 ans — une estimation est suggérée plus haut si vos données d'achat sont renseignées." />}
+                  {isLmnp && <Field label="Amortissements reportés N-1 (€)" value={lmnpCarryForward} onChange={setLmnpCarryForward} hint="Stock non utilisé des exercices précédents, mobilier + immobilier confondus (reportable sans limite) — pré-rempli automatiquement depuis l'année dernière, ou à saisir vous-même la 1ère année si vous arrivez avec un historique déjà en cours." />}
                   <Field label="CFE (€)" value={cfe} onChange={setCfe} hint="Cotisation Foncière des Entreprises, si vous y êtes soumis — déductible en réel foncier comme en LMNP réel." />
                 </div>
               </div>
