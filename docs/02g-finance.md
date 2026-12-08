@@ -39,7 +39,37 @@ Un commentaire du code affirmait que "l'immobilier n'est pas déductible en LMNP
 
 **Un seul pool de report (`lmnpCarryForward`), pas deux pools séparés mobilier/immobilier** : répartir un plafonnement entre deux catégories d'actifs quand les amortissements dépassent le résultat disponible est un arbitrage comptable réel (quel actif "consommer" en premier), sans règle légale qui l'impose — lokt ne doit pas se substituer à ce choix (positionnement explicite : *aide* à la déclaration, pas comptable). Le hint du champ `lmnpCarryForward` invite désormais explicitement un nouvel utilisateur arrivant avec un historique fiscal déjà en cours (amortissements déjà partiellement consommés avant lokt) à saisir lui-même son stock de départ.
 
-**Ce qui reste volontairement non fait, évoqué pendant l'audit** : pas de suivi année par année du déficit foncier (nu réel) façon tableau avec origine/expiration — contrairement au LMNP, un déficit foncier excédant 10 700€/an et reporté sur les revenus fonciers des 10 années suivantes n'est tracké nulle part dans l'outil. Gap identifié mais non corrigé à cette occasion.
+## ✅ Correction du 2026-12-08 : registre du déficit foncier reporté (nu réel / Pinel)
+
+Gap signalé juste au-dessus, finalement corrigé le même jour après discussion explicite sur l'exposition légale ("il faut se couvrir au max"). Contrairement au LMNP (report illimité dans le temps → un seul total suffit), le déficit foncier a une vraie règle d'expiration à 10 ans — un simple total blendé aurait laissé lokt afficher comme "disponible" un déficit légalement expiré. D'où un vrai registre (`foncierDeficitLedger: Array<{ year, amount }>`), pas un nombre unique.
+
+**Deux corrections liées, dans le même calcul :**
+
+1. **Exclusion des intérêts du plafond** (bug du 1er correctif du jour, découvert en creusant) : la part du déficit qui vient des **intérêts d'emprunt** n'est jamais imputable sur le revenu global, quel que soit son montant — seule la part venant des *autres* charges (CFE incluse) l'est, plafonnée à 10 700€/an. Règle vérifiée (BOFIP). Calcul en deux étapes : `receiptsTotal - interest` d'abord (ce qui dépasse en négatif = déficit "intérêts", toujours reporté foncier) puis le reste des recettes couvre les autres charges (ce qui dépasse = déficit "autres charges", plafonné puis reporté).
+2. **Registre par année d'origine, consommé du plus ancien au plus récent (FIFO)** contre un résultat positif ultérieur, avec expiration des entrées de plus de 10 ans (`foncierLedgerActive`/`foncierLedgerExpired`). Un bandeau rouge liste explicitement les entrées expirées. Bootstrap manuel possible (bouton "+ Ajouter un report antérieur") pour un utilisateur qui arrive avec un historique déjà en cours.
+
+**Propagation N→N+1** : même mécanique de garde-fou que `lmnpCarryForward` (flag `foncierDeficitLedgerAuto`, jamais d'écrasement d'un registre déjà corrigé à la main), appliquée à `nu_reel` et `pinel` indépendamment.
+
+## ✅ Re-audit du 2026-12-08 (demandé explicitement : "vérifie que TOUT est ok") : 1 bug réel trouvé et corrigé
+
+En re-vérifiant le code ligne par ligne (pas juste en relisant ce qui venait d'être écrit) et en exécutant une simulation numérique sur plusieurs années :
+
+- **Bug de propagation à zéro, sur LMNP ET déficit foncier** : la condition de propagation N→N+1 exigeait `amortizationDeferred > 0` (LMNP) / `foncierLedgerNext.length > 0` (foncier) — si un dossier N recalculé consommait intégralement un report auparavant non-nul (déferred/ledger retombant à 0), la propagation était **sautée**, laissant une valeur périmée sur N+1 si elle avait été propagée lors d'une sauvegarde antérieure. Corrigé : on propage toujours (même 0/vide), le garde-fou `*Auto === false` protège déjà les cas à préserver.
+- **3 affichages non alignés sur le registre** trouvés et corrigés par cohérence (utilisaient encore `realNuBase` brut au lieu de la valeur après application du registre) : la comparaison visuelle micro/réel, l'alerte "réel semble plus favorable", et `recommendedMode`.
+- **Simulation numérique exécutée** (pas juste relue) sur 3 scénarios : déficit intérêts+charges consommé sur 2 ans suivants, expiration à 10 ans, dépassement du plafond 10 700€ sur la part hors-intérêts — les 3 correspondent exactement au calcul attendu manuellement.
+
+## ✅ Vérification end-to-end du 2026-12-08 (compte jetable + Playwright, pas que du code lu)
+
+Au-delà de la relecture + simulation ci-dessus, test complet sur un compte Supabase jetable (créé puis supprimé avec toutes ses données) contre un serveur dev dédié :
+
+- **Registre déficit foncier confirmé en conditions réelles** : scénario 2023 (déficit 6 000€, intérêts+charges) → 2024 (consommation partielle) → re-sauvegarde de 2023 sans déficit → **le registre périmé sur 2024 repasse bien à vide**, preuve directe que le fix de la propagation à zéro fonctionne (pas juste en simulation).
+- **Amortissement immobilier LMNP** : suggestion affichée et calculée correctement (167 000€ × 0,85 ÷ 30 = 4 732€, exact), bouton "Appliquer" fonctionnel, report automatique confirmé.
+- **Bannière SCI** : confirmée à l'affichage après avoir renseigné `company_name`.
+- **Bug réel trouvé en testant le sélecteur Pinel multi-biens** (pas en relisant le code — invisible à la simple lecture) : changer la sélection mettait à jour le dossier ciblé (bon scope de calcul) mais **laissait l'adresse et le prix d'acquisition affichés sur l'ancien bien** — un utilisateur qui ne les corrige pas à la main aurait sauvegardé le mauvais prix d'acquisition pour le nouveau bien. Corrigé en extrayant l'auto-remplissage dans `applyPinelPropertyAutofill()`, appelée aussi bien au chargement initial qu'au changement de sélection.
+
+Non testé en direct (hors de portée du sélecteur d'années, limité aux 4 dernières années) : l'expiration réelle à 10 ans d'une entrée du registre — validée uniquement par simulation numérique (voir ci-dessus).
+
+**Limitation connue, assumée** : `nu_reel` et `pinel` sont deux dossiers séparés dans lokt (deux lignes `tax_declarations` distinctes), chacun avec son propre registre. Légalement, le déficit foncier est unique au niveau du foyer fiscal, toutes propriétés en location nue confondues (Pinel inclus) — un bailleur avec à la fois un bien nu réel ET un Pinel aura donc deux registres distincts dans lokt au lieu d'un seul pot commun. Pas corrigé ici (demanderait de fusionner l'architecture par catégorie fiscale existante, un chantier plus large) — à garder en tête si ce cas de figure devient fréquent.
 
 ## Fichiers liés
 

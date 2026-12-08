@@ -162,10 +162,6 @@ function statusToneClass(tone: "emerald" | "amber" | "red" | "slate") {
 // ne la capte), mélangée aux vraies autres recettes sans que l'utilisateur le sache.
 const DEPOSIT_CATEGORIES = new Set(["deposit_collected", "deposit_returned", "deposit_retained", "deposit"]);
 
-// Taux de réduction d'impôt Pinel "classique" selon durée d'engagement et année d'acquisition —
-// le dispositif a été dégressif en 2023 puis 2024 avant sa fermeture aux nouveaux investissements
-// au 1er janvier 2025. Le "Pinel+" (logements répondant à des critères renforcés) conserve les
-// taux d'origine même en 2023/2024, mais ce statut n'est pas saisi ici : à vérifier avec l'acte.
 // Plafond légal d'imputation du déficit foncier sur le revenu global — le
 // surplus éventuel se reporte 10 ans sur les revenus fonciers (jamais perdu,
 // mais jamais imputable sur le revenu global au-delà de ce plafond). Un
@@ -174,6 +170,10 @@ const DEPOSIT_CATEGORIES = new Set(["deposit_collected", "deposit_returned", "de
 // signalé en note plutôt qu'appliqué par défaut.
 const DEFICIT_FONCIER_IMPUTABLE_CAP = 10_700;
 
+// Taux de réduction d'impôt Pinel "classique" selon durée d'engagement et année d'acquisition —
+// le dispositif a été dégressif en 2023 puis 2024 avant sa fermeture aux nouveaux investissements
+// au 1er janvier 2025. Le "Pinel+" (logements répondant à des critères renforcés) conserve les
+// taux d'origine même en 2023/2024, mais ce statut n'est pas saisi ici : à vérifier avec l'acte.
 const PINEL_RATES_DEFAULT: Record<number, number> = { 6: 0.12, 9: 0.18, 12: 0.21 }; // ≤ 2022 et Pinel+
 const PINEL_RATES_BY_YEAR: Record<number, Record<number, number>> = {
   2023: { 6: 0.105, 9: 0.15, 12: 0.175 },
@@ -341,8 +341,16 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
   // légale qui l'impose, et lokt ne doit pas se substituer à ce choix.
   const [lmnpCarryForward, setLmnpCarryForward] = useState(0);
 
-  // Nu réel : CFE (Cotisation Foncière des Entreprises)
+  // Nu réel / Pinel : CFE (Cotisation Foncière des Entreprises)
   const [cfe, setCfe] = useState(0);
+
+  // Déficit foncier reporté des exercices antérieurs (nu réel / Pinel) — ✅ ajouté le 2026-12-08.
+  // Contrairement au LMNP (report illimité dans le temps, un seul pool suffit), le déficit
+  // foncier a une vraie règle légale d'expiration à 10 ans qu'on ne peut pas se permettre
+  // d'ignorer avec un simple total — d'où un registre par année d'origine plutôt qu'un
+  // nombre unique, pour pouvoir expirer les plus anciens et avertir avant qu'ils n'expirent.
+  type FoncierDeficitEntry = { year: number; amount: number };
+  const [foncierDeficitLedger, setFoncierDeficitLedger] = useState<FoncierDeficitEntry[]>([]);
 
   // Pinel
   const [pinelAddress, setPinelAddress] = useState("");
@@ -403,6 +411,52 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
 
   // Nu réel : résultat net (peut être négatif → déficit foncier imputable 10 700 €/an sur revenu global)
   const realNuBase = receiptsTotal - commonCharges - cfe;
+  const isFoncierReal = (isNu && isReal) || isPinel; // nu_reel ou pinel — le LMNP a son propre mécanisme (BIC), pas celui-ci
+
+  // Règle BOFIP vérifiée (déficit foncier) : la part du déficit qui provient des intérêts
+  // d'emprunt n'est JAMAIS imputable sur le revenu global, quel que soit son montant — elle se
+  // reporte uniquement sur les revenus fonciers des 10 années suivantes. Seule la part venant
+  // des AUTRES charges est imputable sur le revenu global, plafonnée à 10 700 €/an. Ordre de
+  // calcul : d'abord les recettes couvrent les intérêts, puis ce qui reste couvre les autres
+  // charges (CFE incluse) — pas une simple somme globale plafonnée comme le faisait le 1er fix.
+  const netAfterInterest = receiptsTotal - interest;
+  const deficitFromInterestOnly = isFoncierReal ? Math.max(0, -netAfterInterest) : 0;
+  const incomeLeftForOtherCharges = Math.max(0, netAfterInterest);
+  const otherChargesForFoncier = commonCharges - interest + cfe;
+  const deficitFromOtherCharges = isFoncierReal ? Math.max(0, otherChargesForFoncier - incomeLeftForOtherCharges) : 0;
+  // Part imputable cette année sur le revenu global (plafonnée, hors intérêts)
+  const deficitImputableThisYear = Math.min(deficitFromOtherCharges, DEFICIT_FONCIER_IMPUTABLE_CAP);
+  // Part qui part obligatoirement en report foncier (intérêts + surplus au-delà du plafond)
+  const deficitToCarryThisYear = deficitFromInterestOnly + Math.max(0, deficitFromOtherCharges - DEFICIT_FONCIER_IMPUTABLE_CAP);
+
+  // Registre des déficits fonciers reportés : consommé du plus ancien au plus récent contre un
+  // résultat positif de l'année, les entrées de plus de 10 ans n'étant plus utilisables.
+  const foncierLedgerActive = useMemo(
+    () => (foncierDeficitLedger || []).filter((e) => e.year + 10 >= year).sort((a, b) => a.year - b.year),
+    [foncierDeficitLedger, year]
+  );
+  const foncierLedgerExpired = useMemo(
+    () => (foncierDeficitLedger || []).filter((e) => e.year + 10 < year),
+    [foncierDeficitLedger, year]
+  );
+  const foncierLedgerConsumption = useMemo(() => {
+    let remaining = isFoncierReal ? Math.max(0, realNuBase) : 0;
+    const consumed: Array<{ year: number; used: number; left: number }> = [];
+    for (const entry of foncierLedgerActive) {
+      const used = Math.min(entry.amount, remaining);
+      remaining -= used;
+      consumed.push({ year: entry.year, used, left: entry.amount - used });
+    }
+    return { consumed, totalUsed: consumed.reduce((s, e) => s + e.used, 0) };
+  }, [foncierLedgerActive, isFoncierReal, realNuBase]);
+  // Résultat net foncier réellement à déclarer après application des reports antérieurs
+  const foncierTaxableAfterLedger = Math.max(0, realNuBase) - foncierLedgerConsumption.totalUsed;
+  // Registre mis à jour en fin d'année (entrées consommées réduites, expirées retirées, nouveau
+  // déficit de l'année ajouté) — c'est ce qui sera proposé en report sur le dossier N+1.
+  const foncierLedgerNext: FoncierDeficitEntry[] = [
+    ...foncierLedgerConsumption.consumed.filter((e) => e.left > 0).map((e) => ({ year: e.year, amount: e.left })),
+    ...(deficitToCarryThisYear > 0 ? [{ year, amount: deficitToCarryThisYear }] : []),
+  ];
 
   // Pinel : revenu foncier = same base as nu réel, mais avec réduction d'impôt séparée
   const pinelRate = pinelRateFor(pinelAcqYear, pinelCommitmentYears);
@@ -416,8 +470,8 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     regime === "lmnp_micro" ? microBicBase :
     regime === "lmnp_reel" ? realLmnpBase :
     regime === "nu_micro" ? microFoncierBase :
-    regime === "nu_reel" ? realNuBase :
-    isPinel ? pinelRevenusBase :
+    regime === "nu_reel" ? (realNuBase >= 0 ? foncierTaxableAfterLedger : realNuBase) :
+    isPinel ? (pinelRevenusBase >= 0 ? foncierTaxableAfterLedger : pinelRevenusBase) :
     0;
 
   // Charges affichées dans la stat "Charges" (contextualisées)
@@ -431,7 +485,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       ? "Le réel LMNP semble plus favorable à vérifier."
       : "Le micro-BIC semble suffisant à ce stade."
     : isNu
-    ? realNuBase < microFoncierBase
+    ? (realNuBase >= 0 ? foncierTaxableAfterLedger : realNuBase) < microFoncierBase
       ? "Le réel foncier semble plus favorable à vérifier."
       : "Le micro-foncier semble suffisant à ce stade."
     : "";
@@ -442,6 +496,22 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     isNu ? `Location nue — ${isMicro ? "Micro-foncier" : "Réel"} (${fiscalGroups.nu.length} bien${fiscalGroups.nu.length > 1 ? "s" : ""})` :
     "Catégorie à définir";
 
+  // Extrait de resetFormFields pour être réutilisable : doit aussi se redéclencher quand
+  // l'utilisateur change la sélection du bien Pinel après coup (pas seulement au chargement
+  // initial) — bug trouvé en re-testant le sélecteur multi-biens : changer la sélection
+  // mettait à jour le dossier ciblé (bon bien scopé pour le calcul) mais laissait les champs
+  // adresse/prix affichés sur l'ANCIEN bien, ce qui aurait fait sauvegarder le mauvais prix
+  // d'acquisition pour le nouveau bien si l'utilisateur ne les corrigeait pas à la main.
+  const applyPinelPropertyAutofill = (propertyId: string | null) => {
+    if (!propertyId) { setPinelAddress(""); setPinelAcqPrice(0); return; }
+    const p = propertyById.get(propertyId);
+    const addr = p ? [p.address_line1, p.postal_code, p.city].filter(Boolean).join(", ") : "";
+    setPinelAddress(addr || "");
+    const fin = (propertyFinance || []).find((f) => f.property_id === propertyId);
+    const total = fin ? (fin.purchase_price || 0) + (fin.notary_fees || 0) + (fin.agency_fees || 0) + (fin.works || 0) : 0;
+    setPinelAcqPrice(total);
+  };
+
   const resetFormFields = () => {
     setRowId(null);
     setLocationKind("meuble_longue");
@@ -450,18 +520,11 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     setRepairs(0); setManagementFees(0); setUtilities(0); setOtherExpenses(0);
     setAmortizationMobilier(0); setAmortizationImmobilier(0); setImmoTerrainPercent(15); setImmoDurationYears(30);
     setLmnpCarryForward(0); setCfe(0);
+    setFoncierDeficitLedger([]);
     setPinelCommitmentYears(6);
     // Pinel : auto-fill depuis la fiche bien + Finance plutôt que vider les champs
-    if (isPinel && pinelPropertyId) {
-      const p = propertyById.get(pinelPropertyId);
-      const addr = p ? [p.address_line1, p.postal_code, p.city].filter(Boolean).join(", ") : "";
-      setPinelAddress(addr || "");
-      const fin = (propertyFinance || []).find((f) => f.property_id === pinelPropertyId);
-      const total = fin ? (fin.purchase_price || 0) + (fin.notary_fees || 0) + (fin.agency_fees || 0) + (fin.works || 0) : 0;
-      setPinelAcqPrice(total);
-    } else {
-      setPinelAddress(""); setPinelAcqPrice(0);
-    }
+    if (isPinel) applyPinelPropertyAutofill(pinelPropertyId);
+    else { setPinelAddress(""); setPinelAcqPrice(0); }
   };
 
   const load = async () => {
@@ -508,6 +571,13 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       setImmoTerrainPercent(Number.isFinite(d.immoTerrainPercent) ? (d.immoTerrainPercent as number) : 15);
       setImmoDurationYears(Number.isFinite(d.immoDurationYears) ? (d.immoDurationYears as number) : 30);
       setLmnpCarryForward(toNumber(d.lmnpCarryForward));
+      setFoncierDeficitLedger(
+        Array.isArray(d.foncierDeficitLedger)
+          ? (d.foncierDeficitLedger as unknown[])
+              .map((e) => ({ year: Number((e as FoncierDeficitEntry)?.year), amount: toNumber((e as FoncierDeficitEntry)?.amount) }))
+              .filter((e) => Number.isFinite(e.year) && e.amount > 0)
+          : []
+      );
       setCfe(toNumber(d.cfe));
       setPinelAddress(String(d.pinelAddress || ""));
       setPinelAcqYear(Number.isFinite(d.pinelAcqYear) ? (d.pinelAcqYear as number) : currentYear() - 1);
@@ -555,6 +625,9 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
           // (par opposition à un report auto-propagé depuis N-1, voir plus bas) — sert de
           // garde-fou pour ne jamais écraser une valeur que l'utilisateur a lui-même tapée.
           lmnpCarryForwardAuto: false,
+          foncierDeficitLedger,
+          // Même garde-fou que lmnpCarryForwardAuto, appliqué au registre de déficit foncier.
+          foncierDeficitLedgerAuto: false,
           cfe,
           pinelAddress,
           pinelAcqYear,
@@ -579,8 +652,12 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       // Garde-fou (bug corrigé le 2026-12-08) : si le dossier N+1 a déjà un report saisi
       // à la main par l'utilisateur (lmnpCarryForwardAuto === false), on ne l'écrase JAMAIS
       // — l'ancien code remplaçait silencieusement n'importe quelle valeur déjà présente.
+      // ✅ Re-audit du 2026-12-08 : la condition `amortizationDeferred > 0` empêchait de
+      // propager un retour à 0 — un dossier N ressaisi qui consomme intégralement un report
+      // auparavant non-nul ne corrigeait jamais le N+1 déjà propagé avec l'ancienne valeur.
+      // Toujours propager (même 0), le garde-fou manuel protège déjà des cas à préserver.
       let carryForwardNote = "";
-      if (regime === "lmnp_reel" && amortizationDeferred > 0) {
+      if (regime === "lmnp_reel") {
         const nextYear = year + 1;
         const { data: nextRow, error: nextErr } = await supabase
           .from("tax_declarations")
@@ -596,9 +673,46 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
           const { error: carryErr } = await supabase
             .from("tax_declarations")
             .upsert({ user_id: userId, year: nextYear, regime, data: nextData, updated_at: new Date().toISOString() }, { onConflict: "user_id,year,regime" });
-          if (!carryErr) carryForwardNote = ` · ${eur(amortizationDeferred)} reporté automatiquement sur ${nextYear}`;
+          if (!carryErr) {
+            carryForwardNote = amortizationDeferred > 0
+              ? ` · ${eur(amortizationDeferred)} reporté automatiquement sur ${nextYear}`
+              : ` · aucun report restant, dossier ${nextYear} mis à jour`;
+          }
         } else if (nextIsManuallySet) {
           carryForwardNote = ` · report sur ${nextYear} non modifié (déjà saisi manuellement)`;
+        }
+      }
+
+      // Même mécanique pour le déficit foncier (nu réel / Pinel) : propage le registre mis à
+      // jour (entrées consommées réduites, expirées retirées, nouveau déficit de l'année ajouté)
+      // sur le dossier N+1, sans jamais écraser un registre déjà corrigé à la main.
+      // ✅ Re-audit du 2026-12-08 : même bug que le report LMNP ci-dessus — une condition sur la
+      // longueur du registre empêchait de propager un retour à vide (registre entièrement
+      // consommé cette année), laissant une valeur périmée sur N+1 si elle avait été propagée
+      // avant cette consommation. Toujours propager, même un registre vide.
+      if (regime === "nu_reel" || regime === "pinel") {
+        const nextYear = year + 1;
+        const { data: nextRow, error: nextErr } = await supabase
+          .from("tax_declarations")
+          .select("data")
+          .eq("user_id", userId)
+          .eq("year", nextYear)
+          .eq("regime", regime)
+          .maybeSingle();
+        const nextExistingData = (nextRow as Stored | null)?.data as Record<string, unknown> | undefined;
+        const nextIsManuallySet = nextExistingData?.foncierDeficitLedgerAuto === false;
+        if (!nextErr && !nextIsManuallySet) {
+          const nextData = { ...(nextExistingData || {}), foncierDeficitLedger: foncierLedgerNext, foncierDeficitLedgerAuto: true };
+          const { error: carryErr } = await supabase
+            .from("tax_declarations")
+            .upsert({ user_id: userId, year: nextYear, regime, data: nextData, updated_at: new Date().toISOString() }, { onConflict: "user_id,year,regime" });
+          if (!carryErr) {
+            carryForwardNote += foncierLedgerNext.length > 0
+              ? ` · déficit foncier reporté sur ${nextYear}`
+              : ` · aucun déficit foncier restant, dossier ${nextYear} mis à jour`;
+          }
+        } else if (nextIsManuallySet) {
+          carryForwardNote += ` · registre déficit foncier sur ${nextYear} non modifié (déjà saisi manuellement)`;
         }
       }
 
@@ -775,7 +889,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     if (isLmnp && realLmnpBase + 1000 < microBicBase)
       list.push({ tone: "amber", text: "Le réel LMNP semble plus favorable que le micro-BIC. À confirmer avec un comptable." });
 
-    if (isNu && !isPinel && realNuBase + 1000 < microFoncierBase)
+    if (isNu && !isPinel && (realNuBase >= 0 ? foncierTaxableAfterLedger : realNuBase) + 1000 < microFoncierBase)
       list.push({ tone: "amber", text: "Le réel foncier semble plus favorable que le micro-foncier. Vérifiez les charges déductibles." });
 
     if (regime === "lmnp_reel" && amortizationMobilier === 0 && amortizationImmobilier === 0 && lmnpCarryForward === 0)
@@ -807,6 +921,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     depositReceived, isNu, receiptsTotal, isLmnp, realLmnpBase, microBicBase, realNuBase, microFoncierBase,
     amortizationMobilier, amortizationImmobilier, amortizationDeferred, lmnpCarryForward, locationKind,
     regime, commonCharges, isPinel, pinelAcqPrice, pinelAcqYear, pinelRate, chargesRecovered, interest, isMicro, year,
+    foncierTaxableAfterLedger,
   ]);
 
   const exportDossier = () => {
@@ -835,6 +950,11 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
         ["Amortissements à reporter N+1", csvNum(amortizationDeferred)],
       ] as Array<[string, string]> : []),
       ...(isReal ? [["CFE (Cotisation Foncière)", csvNum(cfe)]] as Array<[string, string]> : []),
+      ...(isFoncierReal ? [
+        ["Déficit foncier reporté consommé cette année", csvNum(foncierLedgerConsumption.totalUsed)],
+        ["Déficit foncier à reporter après cette année", csvNum(foncierLedgerNext.reduce((s, e) => s + e.amount, 0))],
+        ["Déficit foncier expiré (>10 ans)", csvNum(foncierLedgerExpired.reduce((s, e) => s + e.amount, 0))],
+      ] as Array<[string, string]> : []),
       ["---", "---"],
       ["Micro-BIC (base imposable)", csvNum(microBicBase)],
       ["Micro-foncier (base imposable)", csvNum(microFoncierBase)],
@@ -917,29 +1037,33 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     };
     if (regime === "nu_reel") {
       const rawDeficit = Math.max(0, -realNuBase);
-      const deficitImputable = Math.min(rawDeficit, DEFICIT_FONCIER_IMPUTABLE_CAP);
-      const deficitReporte = Math.max(0, rawDeficit - DEFICIT_FONCIER_IMPUTABLE_CAP);
+      const ledgerUsedNote = foncierLedgerConsumption.totalUsed > 0
+        ? ` ${eur(foncierLedgerConsumption.totalUsed)} de déficit foncier reporté des années précédentes ont été imputés dessus.`
+        : "";
+      const expiredNote = foncierLedgerExpired.length > 0
+        ? ` ⚠️ ${eur(foncierLedgerExpired.reduce((s, e) => s + e.amount, 0))} de report (${foncierLedgerExpired.map((e) => e.year).join(", ")}) ont dépassé le délai légal de 10 ans et ne sont plus utilisables.`
+        : "";
       return {
         montantLabel: realNuBase >= 0 ? "Revenu net foncier à déclarer" : "Déficit foncier imputable sur le revenu global",
-        montant: realNuBase >= 0 ? realNuBase : deficitImputable,
+        montant: realNuBase >= 0 ? foncierTaxableAfterLedger : deficitImputableThisYear,
         montantNote: realNuBase >= 0
-          ? "Revenus locatifs nets après déduction de toutes les charges réelles"
-          : deficitReporte > 0
-          ? `Déficit total de ${eur(rawDeficit)} — seuls ${eur(deficitImputable)} sont imputables sur le revenu global cette année (plafond légal : 10 700 €/an, 21 400 €/an pour des travaux de rénovation énergétique éligibles, à vérifier). Le surplus de ${eur(deficitReporte)} n'est pas perdu : il se reporte 10 ans sur vos revenus fonciers.`
-          : `Déficit de ${eur(rawDeficit)}, intégralement imputable sur le revenu global (sous le plafond légal de 10 700 €/an).`,
+          ? `Revenus locatifs nets après déduction de toutes les charges réelles.${ledgerUsedNote}${expiredNote}`
+          : deficitToCarryThisYear > 0
+          ? `Déficit total de ${eur(rawDeficit)} — seuls ${eur(deficitImputableThisYear)} sont imputables sur le revenu global cette année (plafond légal : 10 700 €/an, hors intérêts d'emprunt qui ne sont jamais imputables sur le revenu global). Le surplus de ${eur(deficitToCarryThisYear)} n'est pas perdu : il se reporte sur vos revenus fonciers des 10 années suivantes.${expiredNote}`
+          : `Déficit de ${eur(rawDeficit)}, intégralement imputable sur le revenu global (sous le plafond légal de 10 700 €, hors intérêts).${expiredNote}`,
         formulaire: "2044 + 2042",
         caseHint: realNuBase >= 0
           ? "Formulaire 2044 → reporter en case revenus nets (ex : 4BA sur la 2042)"
-          : "Formulaire 2044 → case déficit imputable revenu global (ex : 4BC) ou report (ex : 4BB)",
+          : "Formulaire 2044 → case déficit imputable revenu global (ex : 4BC) ou report (ex : 4BB — ligne 451, case 4BD pour le suivi du report)",
         isDeficit: realNuBase < 0,
         needsAccountant: false,
-        accountantNote: "Le formulaire 2044 détaille chaque charge déductible. Faisable seul, mais une vérification ligne par ligne s'impose.",
+        accountantNote: "Le formulaire 2044 détaille chaque charge déductible, y compris le suivi du déficit reporté par année d'origine. Faisable seul, mais une vérification ligne par ligne s'impose.",
       };
     }
     if (regime === "pinel") return {
       montantLabel: "Réduction d'impôt annuelle",
       montant: pinelYearlyReduction,
-      montantNote: `${(pinelRate * 100).toFixed(0)} % × ${eur(pinelAcqPriceCapped)}${pinelAcqPrice > 300_000 ? ` (plafond légal 300 000 € appliqué sur ${eur(pinelAcqPrice)})` : ""} = ${eur(pinelTotalReduction)} sur ${pinelCommitmentYears} ans. Les revenus fonciers nets (${eur(pinelRevenusBase)}) sont à déclarer séparément sur la 2044.`,
+      montantNote: `${(pinelRate * 100).toFixed(0)} % × ${eur(pinelAcqPriceCapped)}${pinelAcqPrice > 300_000 ? ` (plafond légal 300 000 € appliqué sur ${eur(pinelAcqPrice)})` : ""} = ${eur(pinelTotalReduction)} sur ${pinelCommitmentYears} ans. Les revenus fonciers nets (${eur(pinelRevenusBase >= 0 ? foncierTaxableAfterLedger : pinelRevenusBase)}${pinelRevenusBase >= 0 && foncierLedgerConsumption.totalUsed > 0 ? `, après imputation de ${eur(foncierLedgerConsumption.totalUsed)} de déficit foncier reporté` : ""}) sont à déclarer séparément sur la 2044.`,
       formulaire: "2042-C + 2044",
       caseHint: "Cases réduction Pinel (ex : 7QA pour 6 ans, 7QB pour 9 ans, 7QC pour 12 ans) — vérifiez l'année de votre investissement",
       isDeficit: false,
@@ -952,6 +1076,8 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
     pinelYearlyReduction, pinelRevenusBase, pinelTotalReduction, pinelAcqPrice, pinelAcqPriceCapped,
     pinelCommitmentYears, pinelRate, locationKind,
     lmnpBicDeficit, amortizationUsed, amortizationDeferred, amortizationTotal, commonCharges, year, cfe,
+    deficitImputableThisYear, deficitToCarryThisYear, foncierTaxableAfterLedger,
+    foncierLedgerConsumption, foncierLedgerExpired,
   ]);
 
   // Mouvements de dépôt de garantie (encaissement/restitution/retenue) sur
@@ -1025,6 +1151,11 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
           ["Amortissements à reporter N+1", eur(amortizationDeferred)],
         ] as Array<[string, string]> : []),
         ...(isReal ? [["CFE (Cotisation Foncière)", eur(cfe)]] as Array<[string, string]> : []),
+        ...(isFoncierReal ? [
+          ["Déficit foncier reporté consommé cette année", eur(foncierLedgerConsumption.totalUsed)],
+          ["Déficit foncier à reporter après cette année", eur(foncierLedgerNext.reduce((s, e) => s + e.amount, 0))],
+          ["Déficit foncier expiré (>10 ans)", eur(foncierLedgerExpired.reduce((s, e) => s + e.amount, 0))],
+        ] as Array<[string, string]> : []),
         ...(isPinel ? [
           ["Prix d'acquisition retenu (plafonné)", eur(pinelAcqPriceCapped)],
           ["Réduction Pinel totale", eur(pinelTotalReduction)],
@@ -1384,7 +1515,7 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
             {/* Comparaison visuelle micro / réel */}
             {!isPinel && (receiptsTotal > 0 || commonCharges > 0) && (() => {
               const microVal = isLmnp ? microBicBase : microFoncierBase;
-              const reelVal = isLmnp ? realLmnpBase : realNuBase;
+              const reelVal = isLmnp ? realLmnpBase : (realNuBase >= 0 ? foncierTaxableAfterLedger : realNuBase);
               const microBetter = microVal <= reelVal;
               const microKey = (isLmnp ? "lmnp_micro" : "nu_micro") as Regime;
               const reelKey = (isLmnp ? "lmnp_reel" : "nu_reel") as Regime;
@@ -1464,7 +1595,11 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
                     <label className="mt-2 block text-[0.7rem] font-semibold text-amber-900">Bien concerné par ce dossier</label>
                     <select
                       value={pinelPropertyId ?? ""}
-                      onChange={(e) => setPinelPropertyId(e.target.value || null)}
+                      onChange={(e) => {
+                        const id = e.target.value || null;
+                        setPinelPropertyId(id);
+                        applyPinelPropertyAutofill(id);
+                      }}
                       className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900"
                     >
                       {fiscalGroups.pinel.map((id) => {
@@ -1536,6 +1671,76 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
                   <Field label="Travaux / réparations (€)" value={repairs} onChange={setRepairs} hint="Entretien et réparations — pas les travaux d'agrandissement." />
                   <Field label="Frais de gestion (€)" value={managementFees} onChange={setManagementFees} hint="Honoraires d'agence, frais de comptabilité..." />
                 </div>
+              </div>
+            )}
+
+            {/* Registre du déficit foncier reporté (nu réel / Pinel) — ✅ ajouté le 2026-12-08 */}
+            {isFoncierReal && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="text-sm font-semibold text-slate-900">Déficit foncier reporté des années précédentes</p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Un déficit foncier non entièrement imputé une année se reporte sur vos revenus fonciers des 10 années suivantes — au-delà, il expire légalement. Si vous arrivez avec un historique déjà en cours (avant d'utiliser lokt), ajoutez-le ici pour chaque année d'origine.
+                </p>
+                {foncierLedgerExpired.length > 0 && (
+                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                    <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                    <span>
+                      {eur(foncierLedgerExpired.reduce((s, e) => s + e.amount, 0))} de report ({foncierLedgerExpired.map((e) => e.year).join(", ")}) {foncierLedgerExpired.length > 1 ? "ont dépassé" : "a dépassé"} le délai légal de 10 ans et ne {foncierLedgerExpired.length > 1 ? "sont" : "est"} plus utilisable{foncierLedgerExpired.length > 1 ? "s" : ""} pour cette déclaration — ils seront exclus du report proposé pour {year + 1} au prochain enregistrement (vous pouvez aussi les retirer manuellement ci-dessous).
+                    </span>
+                  </div>
+                )}
+                <div className="mt-3 space-y-2">
+                  {foncierDeficitLedger.map((entry, i) => {
+                    const expiresYear = entry.year + 10;
+                    const isNearExpiry = expiresYear - year <= 2 && expiresYear >= year;
+                    return (
+                      <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                        <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                          Origine
+                          <input
+                            type="number"
+                            value={entry.year}
+                            onChange={(e) => {
+                              const next = [...foncierDeficitLedger];
+                              next[i] = { ...next[i], year: Number(e.target.value) || entry.year };
+                              setFoncierDeficitLedger(next);
+                            }}
+                            className="w-20 rounded-lg border border-slate-300 px-2 py-1"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                          Montant
+                          <input
+                            type="number"
+                            value={entry.amount}
+                            onChange={(e) => {
+                              const next = [...foncierDeficitLedger];
+                              next[i] = { ...next[i], amount: Math.max(0, Number(e.target.value) || 0) };
+                              setFoncierDeficitLedger(next);
+                            }}
+                            className="w-24 rounded-lg border border-slate-300 px-2 py-1"
+                          />
+                          €
+                        </label>
+                        <span className="text-xs text-slate-500">expire en {expiresYear}{isNearExpiry ? " ⚠️ bientôt" : ""}</span>
+                        <button
+                          type="button"
+                          onClick={() => setFoncierDeficitLedger(foncierDeficitLedger.filter((_, j) => j !== i))}
+                          className="ml-auto rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          Retirer
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFoncierDeficitLedger([...foncierDeficitLedger, { year: year - 1, amount: 0 }])}
+                  className="mt-3 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  + Ajouter un report antérieur
+                </button>
               </div>
             )}
 
