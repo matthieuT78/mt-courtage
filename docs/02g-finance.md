@@ -24,6 +24,13 @@ Seuils d'abattement 2026 codés en dur (commentaire explicite dans le fichier) :
 
 `FURNISHED_LEASE_KINDS` (`lib/landlord/lmnpInventory.ts`) = `furnished_primary`, `furnished_student`, `mobility` — ce sont les `lease_kind` qui comptent comme "meublé" pour la LMNP. `empty_primary`/`professional` n'en font pas partie (location nue / bail professionnel, hors LMNP par définition).
 
+## ✅ Audit du 2026-12-08 : 4 gaps corrigés
+
+- **Plafond du déficit foncier non appliqué** : `realNuBase` (résultat nu réel négatif) était affiché/exporté brut, sans jamais être plafonné au montant réellement imputable sur le revenu global. Corrigé avec `DEFICIT_FONCIER_IMPUTABLE_CAP = 10_700` : le "montant" affiché dans le bloc "ce que vous déclarez" est désormais `min(déficit, 10 700€)`, avec une note explicite sur le surplus reporté 10 ans sur les revenus fonciers (et mention du plafond doublé 21 400€ pour travaux énergétiques, non détecté automatiquement — à vérifier).
+- **Pinel multi-biens blendé à tort** : contrairement au nu/LMNP (où agréger plusieurs biens du même régime dans un seul dossier est correct — un seul formulaire 2044/2031 pour tous), **chaque investissement Pinel a sa propre année d'acquisition/prix/durée d'engagement** ; l'ancien code ancrait toujours le calcul sur le 1er bien Pinel tout en import­ant les loyers de tous les biens Pinel dedans. Corrigé : `pinelPropertyId` est maintenant un vrai état sélectionnable, `relevantPropertyIds` ne scope plus que sur le bien sélectionné, et un bandeau avertit explicitement quand il y a ≥2 biens Pinel qu'un seul dossier à la fois est géré.
+- **Report d'amortissement LMNP (`lmnpCarryForward`) écrasé sans condition** : à chaque sauvegarde, le dossier N+1 était réécrit avec le report de N, même si l'utilisateur avait déjà saisi/corrigé sa propre valeur pour N+1. Corrigé avec un flag `lmnpCarryForwardAuto` dans `data` : `false` quand l'utilisateur sauvegarde lui-même son dossier (valeur à respecter), `true` quand c'est la propagation automatique qui l'a écrit (valeur qu'il est sûr d'écraser à nouveau plus tard). La propagation reste à un seul cran (N→N+1 uniquement, jamais de cascade vers N+2) — limitation connue, pas corrigée ici.
+- **Aucune détection SCI** : l'outil calcule toujours une déclaration à l'impôt sur le revenu (micro-foncier/BIC, abattements personnels), sans jamais vérifier si le bailleur est une société. Corrigé a minima : lecture de `profiles.company_name` (même champ que `landlord_is_company` dans `LeaseContractWizard.tsx`) et bandeau d'avertissement rouge si renseigné — pas de calcul IS, juste un signal pour ne pas se fier aux chiffres dans ce cas.
+
 ## Fichiers liés
 
 | Fichier | Rôle |

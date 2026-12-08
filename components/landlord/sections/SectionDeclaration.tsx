@@ -166,6 +166,14 @@ const DEPOSIT_CATEGORIES = new Set(["deposit_collected", "deposit_returned", "de
 // le dispositif a été dégressif en 2023 puis 2024 avant sa fermeture aux nouveaux investissements
 // au 1er janvier 2025. Le "Pinel+" (logements répondant à des critères renforcés) conserve les
 // taux d'origine même en 2023/2024, mais ce statut n'est pas saisi ici : à vérifier avec l'acte.
+// Plafond légal d'imputation du déficit foncier sur le revenu global — le
+// surplus éventuel se reporte 10 ans sur les revenus fonciers (jamais perdu,
+// mais jamais imputable sur le revenu global au-delà de ce plafond). Un
+// plafond doublé à 21 400 € existe pour des travaux de rénovation
+// énergétique spécifiques (2023-2027) — pas détectable ici automatiquement,
+// signalé en note plutôt qu'appliqué par défaut.
+const DEFICIT_FONCIER_IMPUTABLE_CAP = 10_700;
+
 const PINEL_RATES_DEFAULT: Record<number, number> = { 6: 0.12, 9: 0.18, 12: 0.21 }; // ≤ 2022 et Pinel+
 const PINEL_RATES_BY_YEAR: Record<number, Record<number, number>> = {
   2023: { 6: 0.105, 9: 0.15, 12: 0.175 },
@@ -189,6 +197,23 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
   const safeProperties = Array.isArray(properties) ? properties : [];
   const propertyById = useMemo(() => new Map(safeProperties.map((p) => [p.id, p])), [safeProperties]);
 
+  // Détecte un bailleur en société (SCI...) pour avertir que cet outil calcule une
+  // déclaration à l'impôt sur le revenu (micro-foncier/BIC, abattements personnels) —
+  // inapplicable telle quelle à une SCI à l'IS. Gap trouvé en audit le 2026-12-08 : ce
+  // composant n'avait jusqu'ici aucun moyen de savoir que le bailleur est une société,
+  // `company_name` (même champ utilisé par LeaseContractWizard.tsx pour détecter
+  // `landlord_is_company`) n'étant lu nulle part ici.
+  const [companyName, setCompanyName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.from("profiles").select("company_name").eq("id", userId).maybeSingle();
+      if (!cancelled) setCompanyName((data as { company_name?: string | null } | null)?.company_name || null);
+    })();
+    return () => { cancelled = true; };
+  }, [userId]);
+
   // Grouper les biens par catégorie fiscale (depuis property_finance.tax_regime)
   const fiscalGroups = useMemo(() => {
     const lmnp: string[] = [];
@@ -211,13 +236,27 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
   const [year, setYear] = useState<number>(years[1] ?? currentYear() - 1);
   const [regime, setRegime] = useState<Regime>("lmnp_micro");
 
+  // Pinel ne peut couvrir qu'UN SEUL bien à la fois dans ce dossier : contrairement au
+  // nu/LMNP (où agréger plusieurs biens d'un même régime dans une seule déclaration est
+  // correct), chaque investissement Pinel a sa propre année d'acquisition, son propre prix
+  // et sa propre durée d'engagement — les mélanger fausserait le calcul de réduction. Bug
+  // trouvé en audit le 2026-12-08 : l'ancien code dérivait toujours le 1er bien Pinel tout
+  // en agrégeant les loyers de TOUS les biens Pinel dessus.
+  const [pinelPropertyId, setPinelPropertyId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pinelPropertyId || !fiscalGroups.pinel.includes(pinelPropertyId)) {
+      setPinelPropertyId(fiscalGroups.pinel[0] ?? null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fiscalGroups.pinel.join(",")]);
+
   // IDs des biens contribuant au régime actif (après déclaration de `regime`)
   const relevantPropertyIds = useMemo(() => {
     if (regime.startsWith("lmnp")) return new Set(fiscalGroups.lmnp);
     if (regime.startsWith("nu")) return new Set(fiscalGroups.nu);
-    if (regime === "pinel") return new Set(fiscalGroups.pinel);
+    if (regime === "pinel") return new Set(pinelPropertyId ? [pinelPropertyId] : []);
     return new Set<string>();
-  }, [regime, fiscalGroups]);
+  }, [regime, fiscalGroups, pinelPropertyId]);
 
   // Intérêts d'emprunt, assurance emprunteur et CFE sont saisis une fois pour toutes dans
   // Finance (mensualités) mais n'apparaissent jamais dans les transactions importées ci-dessous
@@ -306,8 +345,6 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
   const isPinel = regime === "pinel";
   const isReal = regime.endsWith("reel");
   const isMicro = regime.endsWith("micro");
-
-  const pinelPropertyId = fiscalGroups.pinel[0] ?? null;
 
   // Recettes fiscales (hors dépôt de garantie)
   const receiptsTotal = grossRent + chargesRecovered + otherIncome;
@@ -482,6 +519,10 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
           otherExpenses,
           amortizationMobilier,
           lmnpCarryForward,
+          // Marque explicitement ce report comme saisi par l'utilisateur sur CE dossier
+          // (par opposition à un report auto-propagé depuis N-1, voir plus bas) — sert de
+          // garde-fou pour ne jamais écraser une valeur que l'utilisateur a lui-même tapée.
+          lmnpCarryForwardAuto: false,
           cfe,
           pinelAddress,
           pinelAcqYear,
@@ -503,6 +544,9 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
 
       // Report automatique du stock d'amortissements non utilisés sur le dossier N+1 —
       // évite de compter sur le bailleur pour se souvenir de retaper ce montant lui-même.
+      // Garde-fou (bug corrigé le 2026-12-08) : si le dossier N+1 a déjà un report saisi
+      // à la main par l'utilisateur (lmnpCarryForwardAuto === false), on ne l'écrase JAMAIS
+      // — l'ancien code remplaçait silencieusement n'importe quelle valeur déjà présente.
       let carryForwardNote = "";
       if (regime === "lmnp_reel" && amortizationDeferred > 0) {
         const nextYear = year + 1;
@@ -513,12 +557,16 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
           .eq("year", nextYear)
           .eq("regime", regime)
           .maybeSingle();
-        if (!nextErr) {
-          const nextData = { ...((nextRow as Stored | null)?.data || {}), lmnpCarryForward: amortizationDeferred };
+        const nextExistingData = (nextRow as Stored | null)?.data as Record<string, unknown> | undefined;
+        const nextIsManuallySet = nextExistingData?.lmnpCarryForwardAuto === false;
+        if (!nextErr && !nextIsManuallySet) {
+          const nextData = { ...(nextExistingData || {}), lmnpCarryForward: amortizationDeferred, lmnpCarryForwardAuto: true };
           const { error: carryErr } = await supabase
             .from("tax_declarations")
             .upsert({ user_id: userId, year: nextYear, regime, data: nextData, updated_at: new Date().toISOString() }, { onConflict: "user_id,year,regime" });
           if (!carryErr) carryForwardNote = ` · ${eur(amortizationDeferred)} reporté automatiquement sur ${nextYear}`;
+        } else if (nextIsManuallySet) {
+          carryForwardNote = ` · report sur ${nextYear} non modifié (déjà saisi manuellement)`;
         }
       }
 
@@ -834,20 +882,27 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
       needsAccountant: false,
       accountantNote: null,
     };
-    if (regime === "nu_reel") return {
-      montantLabel: realNuBase >= 0 ? "Revenu net foncier à déclarer" : "Déficit foncier à déduire",
-      montant: Math.abs(realNuBase),
-      montantNote: realNuBase >= 0
-        ? "Revenus locatifs nets après déduction de toutes les charges réelles"
-        : `Déficit imputable sur le revenu global dans la limite de 10 700 €/an — le surplus se reporte 10 ans sur les revenus fonciers`,
-      formulaire: "2044 + 2042",
-      caseHint: realNuBase >= 0
-        ? "Formulaire 2044 → reporter en case revenus nets (ex : 4BA sur la 2042)"
-        : "Formulaire 2044 → case déficit imputable revenu global (ex : 4BC) ou report (ex : 4BB)",
-      isDeficit: realNuBase < 0,
-      needsAccountant: false,
-      accountantNote: "Le formulaire 2044 détaille chaque charge déductible. Faisable seul, mais une vérification ligne par ligne s'impose.",
-    };
+    if (regime === "nu_reel") {
+      const rawDeficit = Math.max(0, -realNuBase);
+      const deficitImputable = Math.min(rawDeficit, DEFICIT_FONCIER_IMPUTABLE_CAP);
+      const deficitReporte = Math.max(0, rawDeficit - DEFICIT_FONCIER_IMPUTABLE_CAP);
+      return {
+        montantLabel: realNuBase >= 0 ? "Revenu net foncier à déclarer" : "Déficit foncier imputable sur le revenu global",
+        montant: realNuBase >= 0 ? realNuBase : deficitImputable,
+        montantNote: realNuBase >= 0
+          ? "Revenus locatifs nets après déduction de toutes les charges réelles"
+          : deficitReporte > 0
+          ? `Déficit total de ${eur(rawDeficit)} — seuls ${eur(deficitImputable)} sont imputables sur le revenu global cette année (plafond légal : 10 700 €/an, 21 400 €/an pour des travaux de rénovation énergétique éligibles, à vérifier). Le surplus de ${eur(deficitReporte)} n'est pas perdu : il se reporte 10 ans sur vos revenus fonciers.`
+          : `Déficit de ${eur(rawDeficit)}, intégralement imputable sur le revenu global (sous le plafond légal de 10 700 €/an).`,
+        formulaire: "2044 + 2042",
+        caseHint: realNuBase >= 0
+          ? "Formulaire 2044 → reporter en case revenus nets (ex : 4BA sur la 2042)"
+          : "Formulaire 2044 → case déficit imputable revenu global (ex : 4BC) ou report (ex : 4BB)",
+        isDeficit: realNuBase < 0,
+        needsAccountant: false,
+        accountantNote: "Le formulaire 2044 détaille chaque charge déductible. Faisable seul, mais une vérification ligne par ligne s'impose.",
+      };
+    }
     if (regime === "pinel") return {
       montantLabel: "Réduction d'impôt annuelle",
       montant: pinelYearlyReduction,
@@ -999,6 +1054,19 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
 
   return (
     <div className="space-y-5">
+
+      {companyName && (
+        <section className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
+          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+          <div className="text-sm text-red-800">
+            <p className="font-semibold">Votre profil indique une société ({companyName}).</p>
+            <p className="mt-1 text-xs leading-5">
+              Cet outil calcule une déclaration à l'impôt sur le revenu (micro-foncier/micro-BIC, régime réel personnel) — ces règles ne s'appliquent pas à une SCI
+              soumise à l'impôt sur les sociétés (taux IS, pas d'abattement personnel, liasse différente). Si votre société est à l'IS, ne vous fiez pas à ces chiffres : rapprochez-vous de votre comptable.
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* ── Guide explicatif (masquable) ── */}
       {showGuide && (
@@ -1328,6 +1396,27 @@ export function SectionDeclaration({ userId, properties, propertyFinance }: Prop
             {isPinel && (
               <div>
                 <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Dispositif Pinel</p>
+                {fiscalGroups.pinel.length > 1 && (
+                  <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    <p className="font-semibold">Vous avez {fiscalGroups.pinel.length} biens en Pinel.</p>
+                    <p className="mt-1">
+                      Ce dossier ne peut préparer qu'un seul bien à la fois (année d'acquisition, prix et durée d'engagement propres à chaque investissement).
+                      Choisissez le bien ci-dessous, enregistrez/exportez, puis changez de sélection pour préparer le dossier du bien suivant.
+                    </p>
+                    <label className="mt-2 block text-[0.7rem] font-semibold text-amber-900">Bien concerné par ce dossier</label>
+                    <select
+                      value={pinelPropertyId ?? ""}
+                      onChange={(e) => setPinelPropertyId(e.target.value || null)}
+                      className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    >
+                      {fiscalGroups.pinel.map((id) => {
+                        const p = propertyById.get(id);
+                        const label = p ? [p.address_line1, p.postal_code, p.city].filter(Boolean).join(", ") || p.label : id;
+                        return <option key={id} value={id}>{label}</option>;
+                      })}
+                    </select>
+                  </div>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label className="text-xs font-semibold text-slate-700">Adresse du bien</label>
