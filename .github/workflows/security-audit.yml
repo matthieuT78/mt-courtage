@@ -4,10 +4,17 @@ name: Security audit (Telegram alert)
 # tourne pas sur Vercel (serverless, pas de shell/npm à l'exécution). Tourne
 # ici, comme dvf-refresh.yml pour une raison similaire (limite de la
 # plateforme serverless).
+#
+# Le SCAN tourne tous les jours (gratuit, ~40s), mais la NOTIFICATION ne
+# l'est pas : script.mjs ne ping Telegram immédiatement que pour une CVE
+# "extrême" (réseau, sans authentification, sans interaction, score CVSS
+# >=9 — cf. `extreme` dans security-audit-alert.mjs). Tout le reste attend
+# le rappel groupé du lundi. Demande explicite : pas de bruit quotidien pour
+# un "critique" qui nécessite déjà un accès ou une action de la victime.
 
 on:
   schedule:
-    - cron: "0 7 * * *" # tous les jours 7h UTC
+    - cron: "0 7 * * *" # tous les jours 7h UTC — scan quotidien, alerte filtrée (voir ci-dessus)
   workflow_dispatch:
 
 jobs:

@@ -102,14 +102,31 @@ async function main() {
     const urgency = exposure === "dev" ? "faible" : w >= 4 ? "critique" : w === 3 ? "élevée" : "à surveiller";
     if (urgency !== "critique" && urgency !== "élevée") continue;
 
-    const advisories = (v.via || []).filter((x) => typeof x === "object").map((x) => ({ title: x.title, url: x.url }));
+    const advisories = (v.via || [])
+      .filter((x) => typeof x === "object")
+      .map((x) => ({ title: x.title, url: x.url, cvss: x.cvss || null }));
     const fix = v.fixAvailable === true ? "patch disponible" : v.fixAvailable && v.fixAvailable.isSemVerMajor ? `upgrade majeur → ${v.fixAvailable.name}@${v.fixAvailable.version}` : "aucun fix sans casse";
+
+    // "Très très critique et exploitable" : pas que le label de sévérité
+    // npm — on exige un score CVSS >=9 ET un vecteur confirmant une
+    // exploitation réseau, sans privilège ni interaction utilisateur
+    // (AV:N/PR:N/UI:N). C'est ce qui distingue un vrai "à patcher ce soir"
+    // d'un "critique" théorique qui nécessite déjà un accès ou une action
+    // de la victime.
+    const extreme =
+      severity === "critical" &&
+      exposure === "prod" &&
+      advisories.some((a) => {
+        const vec = a.cvss?.vectorString || "";
+        return (a.cvss?.score || 0) >= 9 && /AV:N/.test(vec) && /PR:N/.test(vec) && /UI:N/.test(vec);
+      });
 
     items.push({
       key: `${v.name}|${severity}|${v.range}`,
       name: v.name,
       severity,
       urgency,
+      extreme,
       rootDirects: rootDirects.join(", ") || v.name,
       fix,
       advisories,
@@ -126,14 +143,22 @@ async function main() {
   }
 
   const newItems = items.filter((i) => !known.has(i.key));
+  const newExtreme = newItems.filter((i) => i.extreme);
 
-  const fmt = (i) => `${i.urgency === "critique" ? "🔴" : "🟠"} <b>${escHtml(i.name)}</b> (${i.severity}, prod)\nRemonte vers : ${escHtml(i.rootDirects)}\nFix : ${escHtml(i.fix)}${i.advisories[0] ? `\n${i.advisories[0].url}` : ""}`;
+  const fmt = (i) => `${i.extreme ? "☢️" : i.urgency === "critique" ? "🔴" : "🟠"} <b>${escHtml(i.name)}</b> (${i.severity}, prod)\nRemonte vers : ${escHtml(i.rootDirects)}\nFix : ${escHtml(i.fix)}${i.advisories[0] ? `\n${i.advisories[0].url}` : ""}`;
 
-  if (newItems.length > 0) {
-    const body = newItems.map(fmt).join("\n\n");
-    await sendTelegram(`🚨 <b>lokt.fr — nouvelle(s) vulnérabilité(s) critique(s)</b>\n${newItems.length} nouvelle(s) détectée(s) (exposées en prod)\n\n${body}`);
+  // Alerte immédiate réservée aux CVE vraiment extrêmes (cf. `extreme`
+  // ci-dessus) — demande explicite : pas de ping quotidien pour un
+  // "critique" ordinaire, seulement pour une faille réseau sans
+  // authentification ni interaction (RCE-like). Le reste attend le rappel
+  // hebdo du lundi.
+  if (newExtreme.length > 0) {
+    const body = newExtreme.map(fmt).join("\n\n");
+    await sendTelegram(
+      `☢️ <b>lokt.fr — CVE critique ET exploitable</b>\n${newExtreme.length} nouvelle(s) faille(s) réseau sans authentification (score CVSS ≥9, AV:N/PR:N/UI:N)\n\n${body}`
+    );
   } else {
-    console.log("[security-audit] Aucune nouvelle vulnérabilité critique/élevée exposée en prod.");
+    console.log("[security-audit] Aucune nouvelle CVE extrême (réseau, sans auth, score ≥9) — pas d'alerte immédiate.");
   }
 
   if (FORCE_DIGEST && items.length > 0) {
@@ -145,7 +170,7 @@ async function main() {
     await supabase.from("app_settings").upsert({ key: STATE_KEY, value_json: { keys: items.map((i) => i.key) } }, { onConflict: "key" });
   }
 
-  console.log(`[security-audit] ${items.length} urgent(s) au total, ${newItems.length} nouveau(x).`);
+  console.log(`[security-audit] ${items.length} urgent(s) au total, ${newItems.length} nouveau(x), ${newExtreme.length} extrême(s).`);
 }
 
 main().catch((e) => {
