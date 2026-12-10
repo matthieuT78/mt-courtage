@@ -37,6 +37,36 @@ const FORCE_DIGEST = process.argv.includes("--digest") || new Date().getUTCDay()
 const STATE_KEY = "security_audit_known_urgent";
 const SEVERITY_WEIGHT = { critical: 4, high: 3, moderate: 2, low: 1, info: 0 };
 
+// Avis d'advisory qui ne concernent PAS ce déploiement précis — vérifié
+// contre le code (pas de dossier app/, pas de middleware.ts, pas d'i18n,
+// pas de remotePatterns configuré) ou une déclaration officielle Vercel,
+// pas une supposition. Un avis qui ne matche aucune règle ici reste
+// affiché par défaut (mieux vaut un faux positif visible qu'un vrai négatif
+// silencieux) — cf. le cas de la RCE SVG/librsvg (CVE-2026-96889) : aucune
+// déclaration Vercel équivalente trouvée, donc gardée malgré l'incertitude.
+const NOT_APPLICABLE = [
+  {
+    match: (v, a) => v.name === "next" && /windows-hosted/i.test(a.title),
+    reason: "RCE Windows uniquement — Vercel tourne sur Linux (vercel.com/changelog/nextjs-august-2026-security-release)",
+  },
+  {
+    match: (v, a) => v.name === "next" && /\bAVIF\b/i.test(a.title),
+    reason: "Vercel a désactivé l'optimisation AVIF sur son infra managée (même source officielle)",
+  },
+  {
+    match: (v, a) => v.name === "next" && /Server Component|Server Action|Server Function|App Router|Cache Component|use cache/i.test(a.title),
+    reason: "Fonctionnalités App Router — lokt n'a pas de dossier app/ (Pages Router exclusivement)",
+  },
+  {
+    match: (v, a) => v.name === "next" && /Middleware/i.test(a.title),
+    reason: "Aucun middleware.ts dans le repo et pas d'i18n configuré — rien à détourner",
+  },
+  {
+    match: (v, a) => v.name === "next" && /remotePatterns/i.test(a.title),
+    reason: "Aucun images.remotePatterns configuré dans next.config.js",
+  },
+];
+
 async function sendTelegram(text) {
   if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) {
     console.log("[security-audit] Telegram non configuré, message non envoyé:\n", text);
@@ -92,19 +122,41 @@ async function main() {
 
   const items = [];
   for (const v of rawVulns) {
+    const allAdvisories = (v.via || []).filter((x) => typeof x === "object");
+    const applicable = [];
+    const excluded = [];
+    for (const a of allAdvisories) {
+      const rule = NOT_APPLICABLE.find((r) => r.match(v, a));
+      if (rule) excluded.push({ title: a.title, reason: rule.reason });
+      else applicable.push(a);
+    }
+    if (excluded.length) {
+      console.log(`[security-audit] ${v.name} : ${excluded.length} avis écarté(s) (non applicable à ce déploiement) :`);
+      for (const e of excluded) console.log(`  - ${e.title}\n    → ${e.reason}`);
+    }
+    // Tous les avis de ce paquet sont écartés : rien à surveiller ici.
+    if (allAdvisories.length > 0 && applicable.length === 0) continue;
+
     const rootDirects = await resolveRootDirects(v.name);
     const prodRoots = rootDirects.filter((r) => PROD_DEPS.has(r));
     const placement = PROD_DEPS.has(v.name) ? "dependencies" : DEV_DEPS.has(v.name) ? "devDependencies" : null;
     const exposure = placement === "dependencies" || prodRoots.length > 0 ? "prod" : "dev";
 
-    const severity = v.severity;
+    // Sévérité effective = max parmi les avis encore applicables (pas la
+    // sévérité globale npm, qui reflète le pire cas y compris les avis
+    // écartés ci-dessus). Si `via` ne contient que des chaînes (référence
+    // croisée vers un autre paquet, pas un avis en soi), on garde la
+    // sévérité globale telle quelle.
+    const severity = applicable.length
+      ? applicable.reduce((max, a) => (SEVERITY_WEIGHT[a.severity] > (SEVERITY_WEIGHT[max] || 0) ? a.severity : max), applicable[0].severity)
+      : v.severity;
     const w = SEVERITY_WEIGHT[severity] || 0;
     const urgency = exposure === "dev" ? "faible" : w >= 4 ? "critique" : w === 3 ? "élevée" : "à surveiller";
     if (urgency !== "critique" && urgency !== "élevée") continue;
 
-    const advisories = (v.via || [])
-      .filter((x) => typeof x === "object")
-      .map((x) => ({ title: x.title, url: x.url, cvss: x.cvss || null }));
+    const advisories = applicable
+      .map((x) => ({ title: x.title, url: x.url, cvss: x.cvss || null, severity: x.severity }))
+      .sort((a, b) => (SEVERITY_WEIGHT[b.severity] || 0) - (SEVERITY_WEIGHT[a.severity] || 0));
     const fix = v.fixAvailable === true ? "patch disponible" : v.fixAvailable && v.fixAvailable.isSemVerMajor ? `upgrade majeur → ${v.fixAvailable.name}@${v.fixAvailable.version}` : "aucun fix sans casse";
 
     // "Très très critique et exploitable" : pas que le label de sévérité
