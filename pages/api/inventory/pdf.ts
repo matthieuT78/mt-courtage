@@ -217,7 +217,11 @@ async function renderPdfFromHtml(html: string) {
 
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: "networkidle0" });
+    // puppeteer-core >=24.4x : "networkidle0"/"networkidle2" retirés du type
+    // de setContent() (jamais vraiment supporté hors navigation réelle) —
+    // "load" est désormais la valeur par défaut documentée, et suffit ici
+    // puisque les <img> sont déjà dans le HTML initial (chargées avant "load").
+    await page.setContent(html, { waitUntil: "load" });
     await optimizeObservationImagesForPdf(page);
 
     const pdf = await page.pdf({
