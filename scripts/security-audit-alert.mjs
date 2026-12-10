@@ -1,0 +1,154 @@
+// scripts/security-audit-alert.mjs
+// Tourne via GitHub Actions (.github/workflows/security-audit.yml), pas sur
+// Vercel : npm audit a besoin d'un vrai `npm ci` + accès au registre, ce que
+// l'environnement serverless ne fournit pas. Même logique d'exposition
+// (prod vs dev, "remonte vers quelle dépendance directe") que le dashboard
+// local pages/api/admin/security/scan.ts — dupliquée ici volontairement car
+// ce script tourne hors de l'app Next (pas d'import de pages/api).
+import fs from "node:fs";
+import { exec } from "node:child_process";
+import { promisify } from "node:util";
+import { createClient } from "@supabase/supabase-js";
+
+const execAsync = promisify(exec);
+
+function parseEnvFile(path) {
+  if (!fs.existsSync(path)) return {};
+  return Object.fromEntries(
+    fs
+      .readFileSync(path, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line && !line.trim().startsWith("#") && line.includes("="))
+      .map((line) => {
+        const index = line.indexOf("=");
+        const value = line.slice(index + 1).trim().replace(/^["']|["']$/g, "");
+        return [line.slice(0, index).trim(), value];
+      })
+  );
+}
+
+const env = { ...parseEnvFile(".env.local"), ...process.env };
+const TELEGRAM_BOT_TOKEN = env.TELEGRAM_BOT_TOKEN || "";
+const TELEGRAM_CHAT_ID = env.TELEGRAM_CHAT_ID || "";
+const SUPABASE_URL = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || "https://zjsflhzeujcujjqqantc.supabase.co";
+const SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY || "";
+const FORCE_DIGEST = process.argv.includes("--digest") || new Date().getUTCDay() === 1; // digest hebdo le lundi
+
+const STATE_KEY = "security_audit_known_urgent";
+const SEVERITY_WEIGHT = { critical: 4, high: 3, moderate: 2, low: 1, info: 0 };
+
+async function sendTelegram(text) {
+  if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) {
+    console.log("[security-audit] Telegram non configuré, message non envoyé:\n", text);
+    return;
+  }
+  const resp = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text, parse_mode: "HTML" }),
+  });
+  if (!resp.ok) {
+    console.error("[security-audit] Échec envoi Telegram:", resp.status, await resp.text());
+  }
+}
+
+async function runAudit() {
+  try {
+    const { stdout } = await execAsync("npm audit --json", { maxBuffer: 20 * 1024 * 1024 });
+    return JSON.parse(stdout);
+  } catch (e) {
+    if (e.stdout) return JSON.parse(e.stdout);
+    throw e;
+  }
+}
+
+async function resolveRootDirects(name) {
+  try {
+    const { stdout } = await execAsync(`npm ls ${JSON.stringify(name)} --json`, { maxBuffer: 10 * 1024 * 1024 });
+    return Object.keys(JSON.parse(stdout).dependencies || {});
+  } catch (e) {
+    try {
+      return Object.keys(JSON.parse(e.stdout || "{}").dependencies || {});
+    } catch {
+      return [];
+    }
+  }
+}
+
+function escHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+async function main() {
+  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+  const PROD_DEPS = new Set(Object.keys(pkg.dependencies || {}));
+  const DEV_DEPS = new Set(Object.keys(pkg.devDependencies || {}));
+
+  const audit = await runAudit();
+  const rawVulns = Object.values(audit.vulnerabilities || {});
+
+  const items = [];
+  for (const v of rawVulns) {
+    const rootDirects = await resolveRootDirects(v.name);
+    const prodRoots = rootDirects.filter((r) => PROD_DEPS.has(r));
+    const placement = PROD_DEPS.has(v.name) ? "dependencies" : DEV_DEPS.has(v.name) ? "devDependencies" : null;
+    const exposure = placement === "dependencies" || prodRoots.length > 0 ? "prod" : "dev";
+
+    const severity = v.severity;
+    const w = SEVERITY_WEIGHT[severity] || 0;
+    const urgency = exposure === "dev" ? "faible" : w >= 4 ? "critique" : w === 3 ? "élevée" : "à surveiller";
+    if (urgency !== "critique" && urgency !== "élevée") continue;
+
+    const advisories = (v.via || []).filter((x) => typeof x === "object").map((x) => ({ title: x.title, url: x.url }));
+    const fix = v.fixAvailable === true ? "patch disponible" : v.fixAvailable && v.fixAvailable.isSemVerMajor ? `upgrade majeur → ${v.fixAvailable.name}@${v.fixAvailable.version}` : "aucun fix sans casse";
+
+    items.push({
+      key: `${v.name}|${severity}|${v.range}`,
+      name: v.name,
+      severity,
+      urgency,
+      rootDirects: rootDirects.join(", ") || v.name,
+      fix,
+      advisories,
+    });
+  }
+
+  items.sort((a, b) => (SEVERITY_WEIGHT[b.severity] || 0) - (SEVERITY_WEIGHT[a.severity] || 0));
+
+  let known = new Set();
+  const supabase = SUPABASE_SERVICE_ROLE_KEY ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } }) : null;
+  if (supabase) {
+    const { data } = await supabase.from("app_settings").select("value_json").eq("key", STATE_KEY).maybeSingle();
+    known = new Set((data?.value_json && data.value_json.keys) || []);
+  }
+
+  const newItems = items.filter((i) => !known.has(i.key));
+
+  const fmt = (i) => `${i.urgency === "critique" ? "🔴" : "🟠"} <b>${escHtml(i.name)}</b> (${i.severity}, prod)\nRemonte vers : ${escHtml(i.rootDirects)}\nFix : ${escHtml(i.fix)}${i.advisories[0] ? `\n${i.advisories[0].url}` : ""}`;
+
+  if (newItems.length > 0) {
+    const body = newItems.map(fmt).join("\n\n");
+    await sendTelegram(`🚨 <b>lokt.fr — nouvelle(s) vulnérabilité(s) critique(s)</b>\n${newItems.length} nouvelle(s) détectée(s) (exposées en prod)\n\n${body}`);
+  } else {
+    console.log("[security-audit] Aucune nouvelle vulnérabilité critique/élevée exposée en prod.");
+  }
+
+  if (FORCE_DIGEST && items.length > 0) {
+    const body = items.map(fmt).join("\n\n");
+    await sendTelegram(`📋 <b>lokt.fr — rappel hebdo sécurité</b>\n${items.length} vulnérabilité(s) critique/élevée toujours ouverte(s) (exposées en prod)\n\n${body}`);
+  }
+
+  if (supabase) {
+    await supabase.from("app_settings").upsert({ key: STATE_KEY, value_json: { keys: items.map((i) => i.key) } }, { onConflict: "key" });
+  }
+
+  console.log(`[security-audit] ${items.length} urgent(s) au total, ${newItems.length} nouveau(x).`);
+}
+
+main().catch((e) => {
+  console.error("[security-audit] Erreur:", e);
+  process.exit(1);
+});
