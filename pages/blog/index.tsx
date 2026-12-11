@@ -354,7 +354,11 @@ export default function BlogIndex({ posts }: any) {
   );
 }
 
-const FEATURED_SLUG = "barometre-rendement-locatif-villes-2026";
+// Choisi sur données GSC réelles (fenêtre 60j, 2026-12) : de loin le plus
+// gros volume d'impressions du blog (3004, >3x le suivant), position 14.9
+// donc marge de progression — contrairement à l'ancien choix (0 clic, 1
+// impression en 60j, jamais trouvé son audience).
+const FEATURED_SLUG = "depot-de-garantie-restitution-delais-retenues";
 
 export async function getStaticProps() {
   const posts = await getAllPostsMeta();
