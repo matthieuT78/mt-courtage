@@ -35,6 +35,12 @@ const CALCULATOR_MAP: Record<string, { href: string; label: string }> = {
 };
 
 const DEFAULT_CALCULATORS = ["capacite", "investissement", "pret-relais"];
+// Les 3 calculettes par défaut sont toutes orientées achat/investissement —
+// hors-sujet pour un article "Gestion locative" (dépôt de garantie, loyers
+// impayés, bail...) qui n'a pas renseigné relatedCalculators explicitement.
+// parc-immobilier (cockpit multi-biens) est le seul outil du catalogue
+// pertinent pour ce thème.
+const DEFAULT_CALCULATORS_GESTION = ["parc-immobilier"];
 
 // Détecte un vrai titre de section FAQ dans le corps de l'article (pour ne
 // pas dupliquer l'accordéon généré depuis le frontmatter). Un simple
@@ -160,6 +166,8 @@ export default function BlogPostPage({ post, slug: postSlug, related }: Props) {
 
   const calculatorKeys = frontmatter.relatedCalculators?.length
     ? frontmatter.relatedCalculators
+    : frontmatter.category === "Gestion locative"
+    ? DEFAULT_CALCULATORS_GESTION
     : DEFAULT_CALCULATORS;
   const ctaLinks = calculatorKeys
     .map((k) => CALCULATOR_MAP[k])
