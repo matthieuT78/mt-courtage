@@ -1,10 +1,14 @@
 # Crons & alertes automatiques
 
-24 fichiers sous `pages/api/cron/`, tous protégés par `hasValidCronSecret()` (`lib/cronAuth.ts`, header `x-cron-secret`).
+23 fichiers sous `pages/api/cron/`, tous protégés par `hasValidCronSecret()` (`lib/cronAuth.ts`, header `x-cron-secret`).
 
 ## 🚨 Piège déjà documenté en mémoire, à ne jamais refaire : deux planificateurs différents, pas un seul
 
-**19 crons sont déclarés dans `vercel.json`** (Vercel Cron natif). **5 ne le sont pas** : `free-plan-quittance-reminder.ts`, `one-off-nadia-trial-reminder.ts`, `prospect-widget.ts`, `telegram-alerts.ts`, `tenant-payment-reminders.ts`. Ces 5 ne sont pas orphelins ou oubliés — **ils sont déclenchés par cron-job.org**, un planificateur externe, volontairement en plus de `vercel.json` plutôt qu'à la place. **Ne jamais supprimer un job cron-job.org en pensant nettoyer un doublon avec `vercel.json` — c'est le planificateur réel pour ces 5 routes précises, pas une redondance.** Pour diagnostiquer un cron sans accès aux logs Vercel, passer par l'API cron-job.org (`EASYCRON_API_KEY`) plutôt que de deviner à partir du code seul.
+**19 crons sont déclarés dans `vercel.json`** (Vercel Cron natif). **3 ne le sont pas** : `one-off-nadia-trial-reminder.ts`, `telegram-alerts.ts`, `tenant-payment-reminders.ts`. Ces 3 ne sont pas orphelins ou oubliés — **ils sont déclenchés par cron-job.org**, un planificateur externe, volontairement en plus de `vercel.json` plutôt qu'à la place (vérifié en live via l'API cron-job.org le 2026-12-11, pas juste lu dans le script local — voir le piège ci-dessous). **Ne jamais supprimer un job cron-job.org en pensant nettoyer un doublon avec `vercel.json` — c'est le planificateur réel pour ces 3 routes précises, pas une redondance.** Pour diagnostiquer un cron sans accès aux logs Vercel, passer par l'API cron-job.org (`EASYCRON_API_KEY`) plutôt que de deviner à partir du code seul.
+
+`prospect-widget.ts` n'est dans aucun des deux planificateurs — déclenchement manuel volontaire (rythme de prospection maîtrisé, pas un oubli).
+
+**Corollaire important (2026-12-11) : l'inverse — "absent de `vercel.json`" ne veut pas dire "forcément sur cron-job.org".** Cette page affirmait auparavant que 5 crons (dont `free-plan-quittance-reminder.ts`) étaient sur cron-job.org "volontairement" — faux pour 2 d'entre eux, jamais vérifié en live, juste supposé par généralisation. `free-plan-quittance-reminder.ts` a été supprimé (jamais planifié nulle part, ni vercel.json ni cron-job.org — vérifié par API live, pas juste par lecture du script local `scripts/configure-cron-job-org.mjs`) : son besoin fonctionnel (relancer les bailleurs plan gratuit + upsell lokt·one) est couvert depuis le 2026-10-20 par l'alerte `late_payment` de `landlord-alerts.ts`. Avant d'affirmer qu'un cron "tourne sur cron-job.org", vérifier en live (API), pas supposer à partir d'une absence dans `vercel.json`.
 
 ## `alertCronFailures()` (`lib/cronAlert.ts`) : le filet de sécurité générique
 
@@ -14,7 +18,7 @@ Alerte best-effort (email à `matthieu.turbier@gmail.com` + Telegram) quand un c
 
 ### Loyers / quittances — voir [docs/02f-quittances.md](02f-quittances.md)
 
-`rent-reminders.ts` (abonnés payants), `free-plan-quittance-reminder.ts` (symétrique, plan gratuit, aucun lien "un clic" n'agit côté serveur), `tenant-payment-reminders.ts`, `rent-followups.ts`, `landlord-alerts.ts` (15 types d'alerte, voir [docs/02n-alertes.md](02n-alertes.md)) — **tous bénéficient du correctif de reconduction tacite appliqué le 2026-12-01** ([docs/00-data-model.md](00-data-model.md)).
+`rent-reminders.ts` (abonnés payants), `tenant-payment-reminders.ts`, `rent-followups.ts`, `landlord-alerts.ts` (15 types d'alerte, dont l'alerte `late_payment` qui couvre aussi le plan gratuit avec un upsell lokt·one depuis le 2026-10-20, voir [docs/02n-alertes.md](02n-alertes.md)) — **tous bénéficient du correctif de reconduction tacite appliqué le 2026-12-01** ([docs/00-data-model.md](00-data-model.md)).
 
 ### RGPD — pipelines de purge/anonymisation
 

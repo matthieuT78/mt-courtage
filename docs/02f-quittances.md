@@ -27,6 +27,5 @@ Déjà documenté côté `SectionBaux.tsx` ([docs/02d-baux.md](02d-baux.md)) : t
 | `lib/rentSchedule.ts` | `getLeasePaymentDueDate()` — date d'échéance, dépend de `rentPeriod.ts` (bénéficie du correctif sans modification propre) |
 | `pages/api/cron/rent-reminders.ts` | relances automatiques — bénéficie du correctif |
 | `pages/api/cron/tenant-payment-reminders.ts` | relances côté locataire — bénéficie du correctif |
-| `pages/api/cron/free-plan-quittance-reminder.ts` | relance quittance plan gratuit — bénéficie du correctif |
-| `pages/api/cron/landlord-alerts.ts` | alertes bailleur — bénéficie du correctif |
+| `pages/api/cron/landlord-alerts.ts` | alertes bailleur (dont `late_payment`, qui couvre aussi le plan gratuit avec upsell lokt·one depuis le 2026-10-20) — bénéficie du correctif |
 | `pages/api/deposits/unpaid-summary.ts` | résumé dépôts impayés — bénéficie du correctif |

@@ -274,10 +274,10 @@ function euro(n: number) {
   return Number(n || 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 }
 
-// Reprend le visuel de lib/freePlanQuittanceReminderEmail.ts (tableau récap,
-// étapes numérotées en cercles, bloc CTA sombre) plutôt que le style brut des
-// autres cartes d'alerte — celle-ci a un but marketing, elle doit avoir fière
-// allure, pas ressembler à une notification technique.
+// Visuel dédié (tableau récap, étapes numérotées en cercles, bloc CTA sombre)
+// plutôt que le style brut des autres cartes d'alerte — celle-ci a un but
+// marketing, elle doit avoir fière allure, pas ressembler à une notification
+// technique.
 function buildFreePlanLatePaymentUpsell(params: {
   propertyLabel: string;
   tenantName: string;
