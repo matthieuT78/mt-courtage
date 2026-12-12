@@ -33,9 +33,13 @@ import {
 // 7,5 % est le point médian, gardé ici comme seule source pour ce calcul
 // plutôt que dupliqué en dur dans chaque endroit qui en a besoin.
 const AGENCY_COMMISSION_RATE = 0.075;
-// lokt·one et lokt·plus seulement — le plan Pro/agence n'a pas encore de
-// prix ("Module en préparation"), donc pas de calcul d'économie possible.
-const SAVINGS_PLAN_CHOICES = PAID_BILLING_PLANS.filter((p) => p.id === "landlord_5" || p.id === "landlord_15");
+// lokt·one uniquement : "commission d'agence évitée" correspond précisément
+// à ce que débloque ce plan (quittances auto, validation paiement) — c'est
+// le cœur de métier d'une agence facturée à la commission. lokt·plus vend
+// autre chose (pilotage financier, fiscalité), pas un remplacement d'agence
+// — sur cette métrique précise il affichait toujours moins que lokt·one
+// (même bénéfice modélisé, prix plus élevé soustrait), jamais l'inverse.
+const SAVINGS_PLAN = PAID_BILLING_PLANS.find((p) => p.id === "landlord_5")!;
 
 // Mot-clé mis en avant dans un titre de démo Loky : violet en dégradé +
 // taille supérieure au reste du titre, plutôt qu'un bloc de texte uniforme
@@ -559,7 +563,6 @@ export default function Home() {
   const [user, setUser] = useState<SimpleUser | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingsRent, setSavingsRent] = useState(800);
-  const [savingsPlanId, setSavingsPlanId] = useState(SAVINGS_PLAN_CHOICES[0].id);
   const [activeLokyDemo, setActiveLokyDemo] = useState(0);
   const [lokyDemoDirection, setLokyDemoDirection] = useState<"left" | "right">("right");
   const lokyTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -583,10 +586,9 @@ export default function Home() {
     return () => window.removeEventListener("resize", measure);
   }, [activeLokyDemo]);
 
-  const savingsPlan = SAVINGS_PLAN_CHOICES.find((p) => p.id === savingsPlanId) ?? SAVINGS_PLAN_CHOICES[0];
   const savingsAmount = Math.max(
     0,
-    Math.round(savingsRent * 12 * AGENCY_COMMISSION_RATE - (savingsPlan.yearlyPrice ?? 0))
+    Math.round(savingsRent * 12 * AGENCY_COMMISSION_RATE - (SAVINGS_PLAN.yearlyPrice ?? 0))
   );
 
   // Si un lien d'invitation locataire atterrit ici par erreur (mauvaise config Supabase redirect),
@@ -974,24 +976,8 @@ export default function Home() {
               <span className="w-14 shrink-0 font-semibold text-white">{savingsRent} €</span>
             </div>
 
-            <div className="flex items-center gap-1 rounded-full bg-white/10 p-1 text-[0.7rem]">
-              {SAVINGS_PLAN_CHOICES.map((plan) => (
-                <button
-                  key={plan.id}
-                  type="button"
-                  onClick={() => setSavingsPlanId(plan.id)}
-                  className={
-                    "rounded-full px-2.5 py-1 font-semibold transition " +
-                    (savingsPlanId === plan.id ? "bg-white text-[#3f37c9]" : "text-white/70 hover:text-white")
-                  }
-                >
-                  {plan.name}
-                </button>
-              ))}
-            </div>
-
             <div className="flex items-baseline gap-1.5 text-sm">
-              <span className="text-white/60">économie estimée</span>
+              <span className="text-white/60">économie estimée avec {SAVINGS_PLAN.name}</span>
               <span className="font-bold text-emerald-300">{savingsAmount.toLocaleString("fr-FR")} € / an</span>
             </div>
 
