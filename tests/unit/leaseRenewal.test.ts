@@ -33,6 +33,10 @@ describe("computeLeaseWatchInfo — renewalEnabled", () => {
     expect(computeLeaseWatchInfo({ ...base, lease_kind: "other" }).renewalEnabled).toBe(false);
   });
 
+  it("est désactivé pour un bail commercial (régime 3-6-9 non déduit automatiquement)", () => {
+    expect(computeLeaseWatchInfo({ ...base, lease_kind: "commercial" }).renewalEnabled).toBe(false);
+  });
+
   it("est désactivé si le bailleur a explicitement décoché auto_renewal_enabled", () => {
     const info = computeLeaseWatchInfo({ ...base, lease_kind: "furnished_primary", auto_renewal_enabled: false });
     expect(info.renewalEnabled).toBe(false);
@@ -119,9 +123,10 @@ describe("expectedLeaseEndDate", () => {
     expect(expectedLeaseEndDate("2026-01-09", "professional")).toBe("2032-01-08"); // 72 mois
   });
 
-  it("renvoie null pour les types sans durée fixe (mobilité, autre)", () => {
+  it("renvoie null pour les types sans durée fixe (mobilité, autre, commercial)", () => {
     expect(expectedLeaseEndDate("2026-01-09", "mobility")).toBeNull();
     expect(expectedLeaseEndDate("2026-01-09", "other")).toBeNull();
+    expect(expectedLeaseEndDate("2026-01-09", "commercial")).toBeNull();
   });
 
   it("renvoie null sans date de début", () => {

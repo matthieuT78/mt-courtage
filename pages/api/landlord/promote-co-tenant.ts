@@ -83,19 +83,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error("[promote-co-tenant] archive error:", archiveError);
     }
 
-    // Bail professionnel : régime juridique différent de la loi du 6 juillet
-    // 1989, le départ ne prend effet que par avenant signé. Bail d'habitation
-    // (cas courant) : "principal" vs "colocataire" n'est qu'une convention
-    // lokt — légalement les deux co-titulaires sont à égalité, donc la même
-    // règle que pour un départ de colocataire s'applique : la solidarité de
-    // ${oldName} cesse automatiquement 6 mois après son congé (art. 8-1 IV),
-    // aucun avenant n'est nécessaire pour cette seule promotion.
-    const isProfessional = lease.lease_kind === "professional";
+    // Bail professionnel ou commercial : régime juridique différent de la loi
+    // du 6 juillet 1989, le départ ne prend effet que par avenant signé. Bail
+    // d'habitation (cas courant) : "principal" vs "colocataire" n'est qu'une
+    // convention lokt — légalement les deux co-titulaires sont à égalité,
+    // donc la même règle que pour un départ de colocataire s'applique : la
+    // solidarité de ${oldName} cesse automatiquement 6 mois après son congé
+    // (art. 8-1 IV), aucun avenant n'est nécessaire pour cette seule promotion.
+    const isProfessional = lease.lease_kind === "professional" || lease.lease_kind === "commercial";
     const todoHtml = isProfessional
-      ? `<li>Régénère le bail et fais-le signer par toutes les parties (un avenant est nécessaire pour ce bail professionnel) — depuis "Bail" sur cette location.</li>`
+      ? `<li>Régénère le bail et fais-le signer par toutes les parties (un avenant est nécessaire, hors loi de 1989) — depuis "Bail" sur cette location.</li>`
       : `<li>Aucun avenant n'est nécessaire pour cette promotion : le bail déjà signé reste valable tel quel. Garde une trace écrite du congé donné par ${oldName} (date reçue) — sa solidarité cesse automatiquement 6 mois après (art. 8-1 IV, loi du 6 juillet 1989). Un avenant ne sera utile que si un nouveau colocataire rejoint ${newName}.</li>`;
     const todoText = isProfessional
-      ? `Pense à régénérer et faire signer un avenant depuis "Bail" (nécessaire pour ce bail professionnel).`
+      ? `Pense à régénérer et faire signer un avenant depuis "Bail" (nécessaire, hors loi de 1989).`
       : `Aucun avenant n'est nécessaire pour cette promotion (garde une trace écrite du congé) — utile seulement si un nouveau colocataire rejoint ${newName}.`;
 
     // Email de trace immédiate — indépendant de la session du bailleur, pour

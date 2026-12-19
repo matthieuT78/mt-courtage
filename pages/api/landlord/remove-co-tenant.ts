@@ -76,18 +76,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error("[remove-co-tenant] archive error:", archiveError);
     }
 
-    // Bail professionnel : régime juridique différent de la loi du 6 juillet
-    // 1989, le départ ne prend effet que par avenant signé. Bail d'habitation
-    // (cas courant) : la solidarité du colocataire parti cesse automatiquement
-    // 6 mois après le congé donné au bailleur (art. 8-1 IV) — aucun avenant
-    // n'est nécessaire pour ce seul départ, voir la même logique dans le
-    // formulaire de modification du bail (SectionBaux.tsx).
-    const isProfessional = lease.lease_kind === "professional";
+    // Bail professionnel ou commercial : régime juridique différent de la loi
+    // du 6 juillet 1989, le départ ne prend effet que par avenant signé. Bail
+    // d'habitation (cas courant) : la solidarité du colocataire parti cesse
+    // automatiquement 6 mois après le congé donné au bailleur (art. 8-1 IV) —
+    // aucun avenant n'est nécessaire pour ce seul départ, voir la même
+    // logique dans le formulaire de modification du bail (SectionBaux.tsx).
+    const isProfessional = lease.lease_kind === "professional" || lease.lease_kind === "commercial";
     const todoHtml = isProfessional
-      ? `<li>Régénère le bail et fais-le signer par toutes les parties (un avenant est nécessaire pour ce bail professionnel) — depuis "Bail" sur cette location.</li>`
+      ? `<li>Régénère le bail et fais-le signer par toutes les parties (un avenant est nécessaire, hors loi de 1989) — depuis "Bail" sur cette location.</li>`
       : `<li>Aucun avenant n'est nécessaire pour ce départ : le bail déjà signé reste valable tel quel. Garde une trace écrite du congé donné par ${leavingName} (date reçue) — sa solidarité cesse automatiquement 6 mois après (art. 8-1 IV, loi du 6 juillet 1989). Un avenant ne sera utile que si un nouveau colocataire le remplace.</li>`;
     const todoText = isProfessional
-      ? `Pense à régénérer et faire signer un avenant depuis "Bail" (nécessaire pour ce bail professionnel).`
+      ? `Pense à régénérer et faire signer un avenant depuis "Bail" (nécessaire, hors loi de 1989).`
       : `Aucun avenant n'est nécessaire pour ce départ (garde une trace écrite du congé) — utile seulement si un nouveau colocataire remplace ${leavingName}.`;
 
     if (auth.email) {

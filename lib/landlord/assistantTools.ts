@@ -3008,7 +3008,7 @@ N'invente jamais une valeur absente du document : utilise null.`,
   },
   {
     name: "generate_conge",
-    description: "Génère une lettre de congé bailleur (PDF) : reprise, vente ou motif légitime. Effet légal fort et délais de préavis stricts — ne jamais inventer le motif, le bénéficiaire ou le prix de vente : les demander explicitement à l'utilisateur si absents. Toujours confirmer avec l'utilisateur la date d'effet exacte du congé (échéance ou anniversaire du bail) avant d'appeler cet outil.",
+    description: "Génère une lettre de congé bailleur (PDF) : reprise, vente ou motif légitime. Ne s'applique qu'aux baux d'habitation (vide, meublé, étudiant, mobilité) — refuse pour un bail professionnel/commercial/autre (régime de congé différent, hors périmètre de cet outil) : informe l'utilisateur plutôt que d'essayer de contourner. Effet légal fort et délais de préavis stricts — ne jamais inventer le motif, le bénéficiaire ou le prix de vente : les demander explicitement à l'utilisateur si absents. Toujours confirmer avec l'utilisateur la date d'effet exacte du congé (échéance ou anniversaire du bail) avant d'appeler cet outil.",
     input_schema: {
       type: "object",
       properties: {

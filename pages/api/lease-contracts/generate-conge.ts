@@ -199,6 +199,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (payload.kind === "motif" && !payload.motifDescription) missing.push("motifDescription");
   if (missing.length) return res.status(400).json({ error: `Champs manquants : ${missing.join(", ")}` });
 
+  // Ce courrier invoque l'article 15 de la loi du 6 juillet 1989 (congé
+  // bailleur), qui ne régit que les baux d'habitation — jamais un bail
+  // professionnel/commercial/autre, dont le régime de congé est entièrement
+  // différent (voire inexistant pour "autre"). Le formulaire de
+  // SectionModeles.tsx ne propose déjà que ces 4 types, mais generate_conge
+  // (Loky) transmet le lease_kind réel du bail sans ce garde-fou — sans ce
+  // check, un bail professionnel/commercial générait silencieusement une
+  // lettre invoquant la mauvaise loi avec un préavis faux (preavisLabel).
+  const RESIDENTIAL_BAIL_TYPES = new Set(["empty_primary", "furnished_primary", "furnished_student", "mobility"]);
+  if (!RESIDENTIAL_BAIL_TYPES.has(payload.bailType)) {
+    return res.status(400).json({
+      error: `Le congé bailleur (art. 15 de la loi du 6 juillet 1989) ne s'applique qu'aux baux d'habitation (vide, meublé, étudiant ou mobilité). Ce bail est de type "${payload.bailType}", dont le régime de congé est différent — ce générateur ne s'applique pas à ce cas.`,
+    });
+  }
+
   try {
     const pdf = await makePdf(payload);
 

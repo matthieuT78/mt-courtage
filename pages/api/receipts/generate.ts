@@ -708,7 +708,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
       paymentMethod: paymentMethod || null,
       issuePlace: issuePlace || null,
       issueDateISO,
-      isProfessional: lease?.lease_kind === "professional",
+      isProfessional: lease?.lease_kind === "professional" || lease?.lease_kind === "commercial",
     });
 
     const finalText =
