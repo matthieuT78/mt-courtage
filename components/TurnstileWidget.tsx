@@ -60,7 +60,7 @@ export const TurnstileWidget = forwardRef<TurnstileHandle, Props>(function Turns
   return (
     <>
       <Script
-        src="https://challenge.cloudflare.com/turnstile/v0/api.js"
+        src="https://challenges.cloudflare.com/turnstile/v0/api.js"
         strategy="afterInteractive"
         onLoad={() => setScriptLoaded(true)}
       />
