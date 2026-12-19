@@ -7,6 +7,7 @@ import AppHeader from "../../components/AppHeader";
 import AppFooter from "../../components/AppFooter";
 import AccountLayout from "../../components/account/AccountLayout";
 import { StorageUsagePanel } from "../../components/account/StorageUsagePanel";
+import { TurnstileWidget, TurnstileHandle } from "../../components/TurnstileWidget";
 import { supabase } from "../../lib/supabaseClient";
 import { supabaseTenant } from "../../lib/supabaseTenantClient";
 import { signOutAll } from "../../lib/authUtils";
@@ -16,6 +17,11 @@ import { usePermissions } from "../../components/PermissionProvider";
 
 type Mode = "login" | "register" | "forgot";
 type Role = "bailleur" | "locataire";
+
+// Inerte tant que la clé n'est pas configurée (voir TurnstileWidget.tsx) : les
+// formulaires se comportent exactement comme avant sans elle, aucune
+// régression pour les utilisateurs existants en attendant la mise en place.
+const TURNSTILE_ENABLED = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
 /**
  * ✅ On autorise un redirect UNIQUEMENT si c'est un chemin interne
@@ -67,14 +73,23 @@ function TenantLoginInline({ onSuccess }: { onSuccess: () => void }) {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
   const inputCls = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100";
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!supabaseTenant) return;
+    if (TURNSTILE_ENABLED && !captchaToken) return setErr("Merci de valider le captcha.");
     setLoading(true);
     setErr(null);
-    const { error } = await supabaseTenant.auth.signInWithPassword({ email, password });
+    const { error } = await supabaseTenant.auth.signInWithPassword({
+      email,
+      password,
+      options: captchaToken ? { captchaToken } : undefined,
+    });
+    captchaRef.current?.reset();
+    setCaptchaToken(null);
     if (error) {
       setErr("Email ou mot de passe incorrect.");
       setLoading(false);
@@ -100,6 +115,7 @@ function TenantLoginInline({ onSuccess }: { onSuccess: () => void }) {
         <input id="tenant_password" type="password" autoComplete="current-password" value={password}
           onChange={(e) => setPassword(e.target.value)} required className={inputCls} />
       </div>
+      <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onExpire={() => setCaptchaToken(null)} />
       {err && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p>
       )}
@@ -144,6 +160,16 @@ export default function MonCompteIndexPage() {
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [cguAccepted, setCguAccepted] = useState(false);
   const [refCode, setRefCode] = useState("");
+
+  // Un seul widget actif à la fois (login/register/forgot sont mutuellement
+  // exclusifs) : un jeton Turnstile est à usage unique, on le réinitialise
+  // après chaque tentative, qu'elle réussisse ou échoue.
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
+  const resetCaptcha = () => {
+    captchaRef.current?.reset();
+    setCaptchaToken(null);
+  };
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -196,13 +222,16 @@ export default function MonCompteIndexPage() {
     setAuthInfo(null);
 
     if (!supabase) return setAuthError("Auth indisponible.");
+    if (TURNSTILE_ENABLED && !captchaToken) return setAuthError("Merci de valider le captcha.");
 
     setAuthLoading(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({
         email: loginEmail.trim(),
         password: loginPassword,
+        options: captchaToken ? { captchaToken } : undefined,
       });
+      resetCaptcha();
 
       if (error) {
         setAuthError(error.message || "Erreur de connexion.");
@@ -226,12 +255,17 @@ export default function MonCompteIndexPage() {
 
     const email = normalizeEmail(forgotEmail);
     if (!email || !isEmailLike(email)) return setAuthError("Merci de renseigner une adresse e-mail valide.");
+    if (TURNSTILE_ENABLED && !captchaToken) return setAuthError("Merci de valider le captcha.");
 
     setAuthLoading(true);
     try {
       const redirectTo =
         typeof window !== "undefined" ? `${window.location.origin}/mon-compte/nouveau-mot-de-passe` : undefined;
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo,
+        captchaToken: captchaToken || undefined,
+      });
+      resetCaptcha();
       if (error) {
         setAuthError(error.message || "Erreur lors de l'envoi du lien.");
         return;
@@ -273,6 +307,7 @@ export default function MonCompteIndexPage() {
     if (regPassword.length < 8) return setAuthError("Le mot de passe doit contenir au moins 8 caractères.");
     if (regPassword !== regPassword2) return setAuthError("Les mots de passe ne correspondent pas.");
     if (!cguAccepted) return setAuthError("Merci d'accepter les conditions générales d'utilisation.");
+    if (TURNSTILE_ENABLED && !captchaToken) return setAuthError("Merci de valider le captcha.");
 
     setAuthLoading(true);
     try {
@@ -301,6 +336,7 @@ export default function MonCompteIndexPage() {
         password: regPassword,
         options: {
           emailRedirectTo: authRedirectUrl(redirectPath),
+          captchaToken: captchaToken || undefined,
           data: {
             referred_by_input: referredByInput,
             marketing_opt_in: !!marketingOptIn,
@@ -308,6 +344,7 @@ export default function MonCompteIndexPage() {
           },
         },
       });
+      resetCaptcha();
 
       try {
         localStorage.removeItem("lokt:ref");
@@ -570,6 +607,7 @@ export default function MonCompteIndexPage() {
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                         />
                       </div>
+                      <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onExpire={() => setCaptchaToken(null)} />
                       <div className="pt-2 flex flex-wrap items-center gap-3">
                         <button
                           type="submit"
@@ -709,6 +747,8 @@ export default function MonCompteIndexPage() {
                     />
                   </div>
 
+                  <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onExpire={() => setCaptchaToken(null)} />
+
                   <div className="pt-2 flex flex-wrap items-center gap-2">
                     <button
                       type="submit"
@@ -836,6 +876,8 @@ export default function MonCompteIndexPage() {
                         <span>Je souhaite recevoir des e-mails de lokt.fr.</span>
                       </label>
                     </div>
+
+                    <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onExpire={() => setCaptchaToken(null)} />
 
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button

@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { supabaseTenant as supabase } from "../../lib/supabaseTenantClient";
+import { TurnstileWidget, TurnstileHandle } from "../../components/TurnstileWidget";
+
+const TURNSTILE_ENABLED = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
 // type=invite  → nouveau locataire, doit créer un mot de passe
 // type=recovery → locataire existant ré-invité, on le connecte directement sans forcer un changement de mdp
@@ -15,6 +18,12 @@ export default function TenantConnexionPage() {
   const [password2, setPassword2] = useState("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
+  const resetCaptcha = () => {
+    captchaRef.current?.reset();
+    setCaptchaToken(null);
+  };
 
   useEffect(() => {
     if (!supabase) {
@@ -85,6 +94,9 @@ export default function TenantConnexionPage() {
       setErr("Les mots de passe ne correspondent pas.");
       return;
     }
+    // Pas de captcha ici : updateUser() agit sur une session déjà authentifiée
+    // par le lien d'invitation/magic link, ce n'est pas une surface de
+    // credential-stuffing — et l'API ne supporte pas captchaToken sur cet appel.
     setLoading(true);
     setErr(null);
     const { error } = await supabase.auth.updateUser({ password });
@@ -99,9 +111,18 @@ export default function TenantConnexionPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
+    if (TURNSTILE_ENABLED && !captchaToken) {
+      setErr("Merci de valider le captcha.");
+      return;
+    }
     setLoading(true);
     setErr(null);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+      options: captchaToken ? { captchaToken } : undefined,
+    });
+    resetCaptcha();
     if (error) {
       setErr("Email ou mot de passe incorrect.");
       setLoading(false);
@@ -219,6 +240,7 @@ export default function TenantConnexionPage() {
                       className={inputCls}
                     />
                   </label>
+                  <TurnstileWidget ref={captchaRef} onToken={setCaptchaToken} onExpire={() => setCaptchaToken(null)} />
                   {err ? (
                     <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                       {err}
