@@ -269,4 +269,4 @@ Notre [outil de gestion locative gratuit](/outil-gestion-locative) permet de gé
 
 ---
 
-*Comparez les [logiciels de gestion locative](/comparatif-logiciel-gestion-locative) disponibles en 2026 ou démarrez directement avec l'[espace bailleur lokt.fr](/outil-gestion-locative) — sans agence, sans frais fixes.*
+*Comparez les [logiciels de gestion locative](/comparatif-logiciel-gestion-locative) disponibles en 2026 ou démarrez directement avec l'[espace bailleur lokt.fr](/outil-gestion-locative) — sans agence, [sans commission sur votre loyer](/tarifs).*

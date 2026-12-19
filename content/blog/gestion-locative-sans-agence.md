@@ -44,7 +44,7 @@ Avant de tout gérer seul, il est utile de comprendre ce pour quoi vous payiez l
 | Déclaration fiscale | Modérée — régime réel = comptable | Expert-comptable |
 | Recherche de locataire | Variable — selon la ville et le bien | SeLoger, PAP, LeBonCoin |
 
-**Ce que l'agence fait vraiment mieux** : trouver un locataire dans un marché tendu, grâce à son réseau et ses vitrines. Pour tout le reste, un bailleur organisé peut gérer seul avec [les bons outils](/comparatif-logiciel-gestion-locative).
+**Ce que l'agence fait vraiment mieux** : trouver un locataire dans un marché tendu, grâce à son réseau et ses vitrines. Pour tout le reste, un bailleur organisé peut gérer seul avec [les bons outils](/comparatif-logiciel-gestion-locative) — voir les [tarifs lokt.fr](/tarifs), à partir de 0 € pour un logement géré manuellement.
 
 ---
 

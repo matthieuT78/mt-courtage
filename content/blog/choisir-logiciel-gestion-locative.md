@@ -160,7 +160,7 @@ La plupart des utilisateurs sont opérationnels en moins de 30 minutes pour leur
 | 5+ biens, profil semi-professionnel | Smovin |
 | Déjà sur Gererseul, pas envie de migrer | Gererseul |
 
-Le marché des logiciels de gestion locative en France s'est structuré ces dernières années. La vraie différence en 2026 ne se joue plus sur les quittances — tous les outils sérieux les font bien. Elle se joue sur l'automatisation des alertes, la sélection des locataires en ligne et l'intégration des simulateurs. Sur ces trois points, lokt.fr est le seul outil qui coche les trois cases pour les bailleurs particuliers.
+Le marché des logiciels de gestion locative en France s'est structuré ces dernières années. La vraie différence en 2026 ne se joue plus sur les quittances — tous les outils sérieux les font bien. Elle se joue sur l'automatisation des alertes, la sélection des locataires en ligne et l'intégration des simulateurs. Sur ces trois points, lokt.fr est le seul outil qui coche les trois cases pour les bailleurs particuliers, avec un [plan gratuit](/tarifs) pour un logement géré manuellement.
 
 ---
 
