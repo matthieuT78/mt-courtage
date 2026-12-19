@@ -1,10 +1,10 @@
 # Cockpit bailleur — onglet Boîte à outils
 
-> Entités partagées utilisées dans cette section — voir [docs/00-data-model.md](00-data-model.md) : `properties`/`leases` (`archiveFilters.ts` utilisé correctement, aucune nouvelle occurrence du piège reconduction tacite trouvée ici).
+> Entités partagées utilisées dans cette section — voir [docs/00-data-model.md](00-data-model.md) : `properties`/`leases` (`archiveFilters.ts` utilisé correctement, aucune nouvelle occurrence du piège reconduction tacite trouvée ici) ; `getLeaseRentPeriod()`/`getLeasePaymentDueDate()` (nouveau consommateur `pages/api/widget/summary.ts`, voir l'entrée 2026-12-19 dans `00-data-model.md`).
 
 `components/landlord/sections/SectionOutils.tsx` (4105 lignes) + `SectionSimulateursBailleur.tsx` (337 lignes, sous-outil monté ici — **résout une question laissée ouverte dans la doc du shell**).
 
-## 6 outils (`ToolKey`), chacun un calculateur autonome
+## 7 outils (`ToolKey`), chacun un calculateur/panneau autonome
 
 | Clé | Titre affiché | Rôle |
 |---|---|---|
@@ -14,6 +14,13 @@
 | `regularization` | Régularisation des charges locatives | Régularisation annuelle charges provisionnées vs réelles |
 | `preavis` | Calculateur de préavis | Durée de préavis de départ |
 | `simulators` | Simulateurs bailleur | Monte `SectionSimulateursBailleur.tsx` |
+| `widget_ios` | Widget iOS | V1 lecture seule, voir section dédiée ci-dessous |
+
+## Widget iOS (2026-12-19) — lecture seule, plans payants uniquement
+
+`WidgetIosTool` (dans `SectionOutils.tsx`) génère un jeton opaque personnel (table `widget_access_tokens`, migration `20261219100000`) consommé par `GET /api/widget/summary?token=...` — pensé pour un widget iOS Shortcuts (pas de login interactif possible depuis un widget). Gating `planAllowsLandlord(plan)` vérifié **à chaque appel côté API** (pas seulement à la génération du jeton) : un downgrade de plan coupe l'accès immédiatement. Un seul jeton actif par utilisateur (régénérer invalide l'ancien). Volontairement lecture seule en V1 — l'action "valider le loyer" depuis le widget a été explicitement écartée de cette itération (nécessiterait un jeton bien plus restreint scope à une seule action, pas construit ici).
+
+Endpoints : `pages/api/widget/token.ts` (GET/POST/DELETE, session utilisateur normale) et `pages/api/widget/summary.ts` (GET, auth par token en query param, rate-limité 60/h/jeton).
 
 Chaque outil "facturation/TEOM/eau" génère un aperçu d'email avant envoi (`iframe srcDoc` sandboxée) — pattern cohérent à travers les 3 outils concernés.
 
