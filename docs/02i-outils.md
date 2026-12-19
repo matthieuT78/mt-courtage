@@ -18,9 +18,15 @@
 
 ## Widget iOS (2026-12-19) — lecture seule, plans payants uniquement
 
-`WidgetIosTool` (dans `SectionOutils.tsx`) génère un jeton opaque personnel (table `widget_access_tokens`, migration `20261219100000`) consommé par `GET /api/widget/summary?token=...` — pensé pour un widget iOS Shortcuts (pas de login interactif possible depuis un widget). Gating `planAllowsLandlord(plan)` vérifié **à chaque appel côté API** (pas seulement à la génération du jeton) : un downgrade de plan coupe l'accès immédiatement. Un seul jeton actif par utilisateur (régénérer invalide l'ancien). Volontairement lecture seule en V1 — l'action "valider le loyer" depuis le widget a été explicitement écartée de cette itération (nécessiterait un jeton bien plus restreint scope à une seule action, pas construit ici).
+`WidgetIosTool` (dans `SectionOutils.tsx`) génère un jeton opaque personnel (table `widget_access_tokens`, migration `20261219100000`) — pas de login interactif possible depuis un widget. Gating `planAllowsLandlord(plan)` vérifié **à chaque appel côté API** (pas seulement à la génération du jeton) : un downgrade de plan coupe l'accès immédiatement. Un seul jeton actif par utilisateur (régénérer invalide l'ancien). Volontairement lecture seule en V1 — l'action "valider le loyer" depuis le widget a été explicitement écartée de cette itération (nécessiterait un jeton bien plus restreint scope à une seule action, pas construit ici).
 
-Endpoints : `pages/api/widget/token.ts` (GET/POST/DELETE, session utilisateur normale) et `pages/api/widget/summary.ts` (GET, auth par token en query param, rate-limité 60/h/jeton).
+Logique de calcul centralisée dans `lib/landlord/widgetSummary.ts` (`getWidgetSummary(token)`), consommée par deux rendus distincts qui ne doivent jamais diverger :
+- `pages/api/widget/summary.ts` — JSON, pour un raccourci iOS Shortcuts (champ `headline` prêt à afficher tel quel).
+- `pages/api/widget/card.ts` — HTML autonome (CSS inline, thème clair/sombre, aucune dépendance externe) pensé pour une appli tierce "page web → widget" (Scriptable, Widgy...) — rendu bien plus soigné que le texte brut de Shortcuts, demandé explicitement après retour utilisateur ("c'est moche").
+
+Les deux endpoints sont rate-limités (60/h/jeton) et vérifiés contre un vrai compte avant toute mise en prod (2 baux réels, 1 validé/1 en attente, capture d'écran clair/sombre).
+
+`WidgetSummaryResult` (le type retourné par `getWidgetSummary`) utilise un discriminant en chaîne (`kind: "ok" | "error"`), pas un booléen — **piège TypeScript réel rencontré ici** : sans `strictNullChecks` (désactivé dans ce projet), `tsc` ne rétrécit pas fiablement une union discriminée sur `ok: true`/`false`, confirmé par un cas isolé avant correction. À appliquer à toute nouvelle fonction qui renvoie un type `{ ok: true/false, ... }` dans ce repo.
 
 Chaque outil "facturation/TEOM/eau" génère un aperçu d'email avant envoi (`iframe srcDoc` sandboxée) — pattern cohérent à travers les 3 outils concernés.
 

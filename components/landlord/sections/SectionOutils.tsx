@@ -2082,7 +2082,6 @@ function WidgetIosTool({ plan }: { plan: Plan }) {
   const [loading, setLoading] = useState(true);
   const [tokenInfo, setTokenInfo] = useState<WidgetToken | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function authHeader() {
@@ -2139,13 +2138,16 @@ function WidgetIosTool({ plan }: { plan: Plan }) {
     }
   }
 
-  const summaryUrl = tokenInfo && typeof window !== "undefined" ? `${window.location.origin}/api/widget/summary?token=${tokenInfo.token}` : "";
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const cardUrl = tokenInfo ? `${origin}/api/widget/card?token=${tokenInfo.token}` : "";
+  const summaryUrl = tokenInfo ? `${origin}/api/widget/summary?token=${tokenInfo.token}` : "";
+  const [copiedWhich, setCopiedWhich] = useState<"card" | "summary" | null>(null);
 
-  function copyUrl() {
-    if (!summaryUrl) return;
-    navigator.clipboard.writeText(summaryUrl).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+  function copyUrl(url: string, which: "card" | "summary") {
+    if (!url) return;
+    navigator.clipboard.writeText(url).then(() => {
+      setCopiedWhich(which);
+      setTimeout(() => setCopiedWhich(null), 2000);
     });
   }
 
@@ -2166,38 +2168,61 @@ function WidgetIosTool({ plan }: { plan: Plan }) {
       <ToolWorkflowNotice
         title="Comment l'installer sur iPhone"
         steps={[
-          "Générez votre lien personnel ci-dessous, puis copiez-le.",
-          "Ouvrez l'app Raccourcis (Shortcuts) : créez un raccourci \"Obtenir le contenu de l'URL\" avec ce lien, puis \"Récupérer la valeur du dictionnaire\" sur le champ headline.",
-          "Ajoutez un widget Raccourcis sur l'écran d'accueil et choisissez ce raccourci — il affichera l'état de vos loyers.",
+          "Générez votre lien personnel ci-dessous.",
+          "Pour un rendu visuel soigné : installez une appli \"page web → widget\" (ex. Scriptable, Widgy), pointez-la sur le lien \"Widget visuel\".",
+          "Pour une version simple sans appli tierce : app Raccourcis (Shortcuts) → \"Obtenir le contenu de l'URL\" sur le lien \"Données (JSON)\" → \"Récupérer la valeur du dictionnaire\" (clé headline) → ajoutez un widget Raccourcis sur l'écran d'accueil.",
         ]}
       />
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6">
         <p className="text-sm font-semibold text-slate-950">Lien personnel du widget</p>
         <p className="mt-1 text-xs leading-5 text-slate-500">
-          Ce lien donne un accès en lecture seule à l'état de vos loyers (aucune action possible avec) — ne le partagez pas,
-          régénérez-le si besoin.
+          Accès en lecture seule à l'état de vos loyers (aucune action possible avec) — ne le partagez pas, régénérez-le si
+          besoin.
         </p>
 
         {loading ? (
           <p className="mt-4 text-sm text-slate-400">Chargement…</p>
         ) : tokenInfo ? (
-          <div className="mt-4 space-y-3">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                readOnly
-                value={summaryUrl}
-                onFocus={(e) => e.currentTarget.select()}
-                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
-              />
-              <button
-                type="button"
-                onClick={copyUrl}
-                className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                {copied ? "Copié !" : "Copier"}
-              </button>
+          <div className="mt-4 space-y-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">Widget visuel (Scriptable, Widgy...)</p>
+              <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                <input
+                  readOnly
+                  value={cardUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => copyUrl(cardUrl, "card")}
+                  className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  {copiedWhich === "card" ? "Copié !" : "Copier"}
+                </button>
+              </div>
             </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">Données (JSON, pour Shortcuts)</p>
+              <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                <input
+                  readOnly
+                  value={summaryUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => copyUrl(summaryUrl, "summary")}
+                  className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  {copiedWhich === "summary" ? "Copié !" : "Copier"}
+                </button>
+              </div>
+            </div>
+
             <p className="text-xs text-slate-400">
               Créé le {new Date(tokenInfo.created_at).toLocaleDateString("fr-FR")}
               {tokenInfo.last_used_at ? ` · dernier appel le ${new Date(tokenInfo.last_used_at).toLocaleString("fr-FR")}` : " · jamais utilisé"}
