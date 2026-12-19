@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDownTrayIcon, ChevronDownIcon, HomeModernIcon, InformationCircleIcon, UserIcon, UsersIcon } from "@heroicons/react/24/outline";
 import { supabase } from "../../../lib/supabaseClient";
 import { depositCapForKind } from "../../../lib/landlord/depositCap";
+import { isLeaseContractKind } from "../../../lib/leaseContract";
 
 type Props = { userId: string; leaseId: string; onComplete: () => void; onBack?: () => void };
 
@@ -173,10 +174,14 @@ export function LeaseContractOnboarding({ userId, leaseId, onComplete, onBack }:
         const landlord = data.landlord || {};
         setDoc(existing || null);
         // Le type de bail a déjà été choisi à l'étape "Créer la location" — on ne
-        // repose la question que s'il n'a jamais été vraiment tranché ("other").
-        const resolvedKind = existing?.contract_kind || (lease.lease_kind && lease.lease_kind !== "other" ? lease.lease_kind : "") || "furnished_primary";
+        // repose la question que s'il n'a jamais été vraiment tranché ("other"),
+        // ou s'il n'a pas de modèle de contrat dédié ici (ex. "commercial",
+        // régime 3-6-9 non généré automatiquement — même garde-fou que
+        // LeaseContractWizard.tsx).
+        const hasDedicatedKind = !!lease.lease_kind && isLeaseContractKind(lease.lease_kind) && lease.lease_kind !== "other";
+        const resolvedKind = existing?.contract_kind || (hasDedicatedKind ? lease.lease_kind : "") || "furnished_primary";
         setKind(resolvedKind);
-        setEditingKind(!existing?.contract_kind && (!lease.lease_kind || lease.lease_kind === "other"));
+        setEditingKind(!existing?.contract_kind && !hasDedicatedKind);
         setForm({
           landlord_name: landlord.display_name || profile.full_name || "",
           landlord_address: landlord.address || [profile.address_line1, profile.postal_code, profile.city].filter(Boolean).join(", "),

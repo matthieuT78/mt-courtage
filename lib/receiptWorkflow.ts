@@ -355,7 +355,7 @@ export async function confirmLeasePaymentAndSendReceipt(params: {
     charges,
     total,
     paymentMethod: lease.payment_method,
-    isProfessional: lease.lease_kind === "professional",
+    isProfessional: lease.lease_kind === "professional" || lease.lease_kind === "commercial",
   });
 
   // Clean up stale draft receipts for the same period_start but a different period_end.

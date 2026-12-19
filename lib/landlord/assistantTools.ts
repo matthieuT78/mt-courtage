@@ -129,13 +129,15 @@ function occupancyDaysForWindow(leases: any[], windowStart: Date, windowEnd: Dat
   return merged.reduce((total, interval) => total + daysBetween(interval.start, interval.end), 0);
 }
 
-const PROPERTY_TYPE_ENUM = ["apartment", "house", "building", "garage", "parking", "other"];
+const PROPERTY_TYPE_ENUM = ["apartment", "house", "building", "garage", "parking", "commercial", "land", "other"];
 const PROPERTY_TYPE_LABEL: Record<string, string> = {
   apartment: "Appartement",
   house: "Maison",
   building: "Immeuble (plusieurs lots)",
   garage: "Garage",
   parking: "Parking",
+  commercial: "Local commercial",
+  land: "Terrain",
   other: "Autre",
 };
 
@@ -570,8 +572,8 @@ export const assistantTools: AssistantTool[] = [
 {
   "is_lease": boolean (false si ce document n'est manifestement pas un bail de location),
   "tenant": { "full_name": string|null, "email": string|null, "phone": string|null },
-  "property": { "label": string|null (nom court, ex. "Appartement rue de Paris"), "address_line1": string|null, "postal_code": string|null, "city": string|null, "type": "apartment"|"house"|"other"|null, "surface_m2": number|null, "rooms": number|null },
-  "lease": { "start_date": string|null (YYYY-MM-DD), "end_date": string|null (YYYY-MM-DD), "rent_amount": number|null, "charges_amount": number|null, "deposit_amount": number|null, "payment_day": number|null, "lease_kind": "furnished_primary"|"furnished_student"|"mobility"|"empty_primary"|"professional"|"other"|null },
+  "property": { "label": string|null (nom court, ex. "Appartement rue de Paris"), "address_line1": string|null, "postal_code": string|null, "city": string|null, "type": "apartment"|"house"|"commercial"|"land"|"other"|null, "surface_m2": number|null, "rooms": number|null },
+  "lease": { "start_date": string|null (YYYY-MM-DD), "end_date": string|null (YYYY-MM-DD), "rent_amount": number|null, "charges_amount": number|null, "deposit_amount": number|null, "payment_day": number|null, "lease_kind": "furnished_primary"|"furnished_student"|"mobility"|"empty_primary"|"professional"|"commercial"|"other"|null },
   "notes": string (en français, signale ce qui est absent du document, ambigu, ou qu'il faudra faire confirmer par l'utilisateur — chaîne vide si rien à signaler)
 }
 N'invente jamais une valeur absente du document : utilise null. Les montants sont en euros, nombres sans symbole.`,
@@ -1442,8 +1444,8 @@ N'invente jamais une valeur absente du document : utilise null.`,
         payment_day: { type: "number", description: "Jour du mois d'échéance du loyer, 1-28." },
         lease_kind: {
           type: "string",
-          enum: ["furnished_primary", "furnished_student", "mobility", "empty_primary", "professional", "other"],
-          description: "Type de location. Demande-le explicitement si ce n'est pas clair (meublé résidence principale, meublé étudiant, mobilité, nu résidence principale, professionnel, autre) : ne suppose jamais 'meublé' par défaut.",
+          enum: ["furnished_primary", "furnished_student", "mobility", "empty_primary", "professional", "commercial", "other"],
+          description: "Type de location. Demande-le explicitement si ce n'est pas clair (meublé résidence principale, meublé étudiant, mobilité, nu résidence principale, professionnel, commercial, autre) : ne suppose jamais 'meublé' par défaut. 'commercial' pour un locataire commerçant/artisan (régime 3-6-9) — ne pas confondre avec 'professional', réservé aux professions libérales.",
         },
       },
       required: ["property_id", "tenant_id", "start_date", "rent_amount", "lease_kind"],
@@ -1872,14 +1874,14 @@ N'invente jamais une valeur absente du document : utilise null.`,
       if (!lease) throw new Error("Bail introuvable ou non autorisé.");
       if (lease.status === "ended") throw new Error("Ce bail est déjà terminé.");
 
-      // Bail professionnel : avenant signé requis (régime hors loi du 6
-      // juillet 1989). Bail d'habitation : la solidarité de la partie qui
+      // Bail professionnel/commercial : avenant signé requis (régime hors loi
+      // du 6 juillet 1989). Bail d'habitation : la solidarité de la partie qui
       // part cesse automatiquement 6 mois après son congé (art. 8-1 IV),
       // aucun avenant n'est nécessaire pour ce seul départ/promotion — même
       // logique que le formulaire "Modifier" dans SectionBaux.tsx.
-      const isProfessional = lease.lease_kind === "professional";
+      const isProfessional = lease.lease_kind === "professional" || lease.lease_kind === "commercial";
       const departureNextStep = isProfessional
-        ? { section: "baux" as const, link: { leaseId: args.lease_id }, label: "Régénérer et faire signer l'avenant (bail professionnel)" }
+        ? { section: "baux" as const, link: { leaseId: args.lease_id }, label: "Régénérer et faire signer l'avenant (hors loi de 1989)" }
         : { section: "baux" as const, link: { leaseId: args.lease_id }, label: "Voir le bail (aucun avenant requis pour ce départ)" };
 
       const hasCoTenant = !!lease.co_tenant_id;

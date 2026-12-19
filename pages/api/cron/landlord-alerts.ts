@@ -762,13 +762,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             });
           }
 
-          // Avenant légalement requis uniquement pour un bail professionnel
-          // (hors loi du 6 juillet 1989) : pour un bail d'habitation, la
+          // Avenant légalement requis uniquement pour un bail professionnel ou
+          // commercial (hors loi du 6 juillet 1989) : pour un bail d'habitation, la
           // solidarité de la partie qui part cesse automatiquement 6 mois
           // après son congé (art. 8-1 IV), sans avenant pour cette seule
           // promotion — même logique que SectionBaux.tsx et les emails de
           // promote-co-tenant.ts / remove-co-tenant.ts.
-          if (lease.co_tenant_promoted_at && lease.lease_kind === "professional") {
+          if (lease.co_tenant_promoted_at && (lease.lease_kind === "professional" || lease.lease_kind === "commercial")) {
             const generatedAt = latestContractGeneratedAtByLease.get(lease.id);
             if (!generatedAt || generatedAt < lease.co_tenant_promoted_at) {
               alerts.push({

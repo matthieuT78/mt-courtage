@@ -30,6 +30,7 @@ const DURATION_MONTHS_BY_KIND: Record<string, number | null> = {
   mobility: null,
   empty_primary: 36,
   professional: 72,
+  commercial: null,
   other: null,
 };
 
@@ -39,6 +40,7 @@ const TACIT_RENEWAL_BY_KIND: Record<string, boolean> = {
   mobility: false,
   empty_primary: true,
   professional: true,
+  commercial: false,
   other: false,
 };
 

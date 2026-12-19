@@ -10,6 +10,7 @@ import {
   BanknotesIcon,
   BriefcaseIcon,
   BuildingOfficeIcon,
+  BuildingStorefrontIcon,
   CalendarDaysIcon,
   CheckCircleIcon,
   ChevronDownIcon,
@@ -136,7 +137,7 @@ type Props = {
 
 const CREATE_ID = "__create__";
 const SUBSCRIPTION_URL = "/tarifs";
-type LeaseKind = "furnished_primary" | "furnished_student" | "mobility" | "empty_primary" | "professional" | "other";
+type LeaseKind = "furnished_primary" | "furnished_student" | "mobility" | "empty_primary" | "professional" | "commercial" | "other";
 
 const LEASE_STATUS_LABELS: Record<string, string> = {
   active: "Actif",
@@ -278,6 +279,16 @@ const leaseKindOptions: Array<{
     renewalLabel: "Reconduction tacite (6 ans)",
     note: "Locaux à usage exclusivement professionnel (profession libérale). Pas de plafond légal de dépôt de garantie, loyer libre — ce n'est pas un bail d'habitation.",
     icon: BriefcaseIcon,
+  },
+  {
+    value: "commercial",
+    label: "Bail commercial",
+    short: "Commercial",
+    durationMonths: null,
+    tacitRenewal: false,
+    renewalLabel: "À définir",
+    note: "Locaux à usage commercial ou artisanal (régime du 3-6-9, code de commerce). lokt.fr ne déduit pas automatiquement la durée ni la règle de renouvellement — très spécifique (droit au renouvellement, indemnité d'éviction).",
+    icon: BuildingStorefrontIcon,
   },
   {
     value: "other",
@@ -1523,7 +1534,7 @@ export function SectionBaux({ userId, userEmail, leases, properties, propertyLot
   useEffect(() => {
     if (!form.tenant_id) return;
     const isCompany = !!tenantById.get(form.tenant_id)?.is_company;
-    if (isCompany && form.lease_kind !== "professional" && form.lease_kind !== "other") {
+    if (isCompany && form.lease_kind !== "professional" && form.lease_kind !== "commercial" && form.lease_kind !== "other") {
       setForm((s) => ({ ...s, lease_kind: "professional" as LeaseKind, auto_renewal_enabled: true }));
     }
   }, [form.tenant_id, form.lease_kind, tenantById]);
@@ -3165,7 +3176,13 @@ export function SectionBaux({ userId, userEmail, leases, properties, propertyLot
                   });
                 }}
                 options={leaseKindOptions
-                  .filter((option) => !selectedTenant?.is_company || option.value === "professional" || option.value === "other")
+                  .filter(
+                    (option) =>
+                      !selectedTenant?.is_company ||
+                      option.value === "professional" ||
+                      option.value === "commercial" ||
+                      option.value === "other"
+                  )
                   .map((option) => ({ value: option.value, label: option.label, subtitle: option.short, icon: option.icon }))}
               />
               {selectedTenant?.is_company ? (

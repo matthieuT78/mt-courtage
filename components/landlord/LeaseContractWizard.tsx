@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { xhrUploadToSignedUrl } from "../../lib/uploadWithProgress";
 import { UploadProgressBar } from "../UploadProgressBar";
 import { depositCapForKind } from "../../lib/landlord/depositCap";
+import { isLeaseContractKind } from "../../lib/leaseContract";
 
 type Props = { userId: string; leaseId: string; onClose: () => void };
 const steps = ["Type", "Parties", "Logement", "Durée", "Finances", "Clauses", "Finaliser"];
@@ -174,7 +175,11 @@ export function LeaseContractWizard({ userId, leaseId, onClose }: Props) {
           existing?.document_source === "external" ? "external" : existing ? "generated" : "choose"
         );
         setPendingSignature(!!data.pendingSignature);
-        setKind(existing?.contract_kind || lease.lease_kind || "furnished_primary");
+        // lease.lease_kind peut contenir une valeur sans modèle de contrat dédié
+        // (ex. "commercial", régime 3-6-9 non généré automatiquement) : dans ce
+        // cas StepType doit rester sur son choix par défaut plutôt que de porter
+        // une valeur absente de ses options, qui ferait planter l'aperçu PDF.
+        setKind(existing?.contract_kind || (lease.lease_kind && isLeaseContractKind(lease.lease_kind) ? lease.lease_kind : "furnished_primary"));
         setForm({
           landlord_name: landlord.display_name || profile.full_name || "",
           landlord_address: landlord.address || [profile.address_line1, profile.postal_code, profile.city].filter(Boolean).join(", "),

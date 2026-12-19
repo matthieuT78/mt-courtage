@@ -12,6 +12,7 @@ import {
   BanknotesIcon,
   BellAlertIcon,
   BuildingOffice2Icon,
+  BuildingStorefrontIcon,
   ChartBarIcon,
   CheckBadgeIcon,
   ChevronDownIcon,
@@ -23,6 +24,7 @@ import {
   HomeIcon,
   HomeModernIcon,
   KeyIcon,
+  MapIcon,
   PaperClipIcon,
   PencilIcon,
   PlusIcon,
@@ -63,6 +65,8 @@ const PROPERTY_TYPES = [
   { key: "building", label: "Immeuble (plusieurs lots)", icon: BuildingOffice2Icon, bg: "bg-violet-100", text: "text-violet-700" },
   { key: "garage", label: "Garage", icon: CubeIcon, bg: "bg-slate-200", text: "text-slate-700" },
   { key: "parking", label: "Parking", icon: TruckIcon, bg: "bg-sky-100", text: "text-sky-700" },
+  { key: "commercial", label: "Local commercial", icon: BuildingStorefrontIcon, bg: "bg-rose-100", text: "text-rose-700" },
+  { key: "land", label: "Terrain", icon: MapIcon, bg: "bg-lime-100", text: "text-lime-700" },
   { key: "other", label: "Autre", icon: EllipsisHorizontalCircleIcon, bg: "bg-slate-100", text: "text-slate-600" },
 ] as const;
 
