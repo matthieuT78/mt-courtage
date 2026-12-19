@@ -1598,7 +1598,7 @@ export default function Home() {
         </section>
 
         {/* ─── SCREENSHOTS ─────────────────────────────────────────── */}
-        <section className="relative overflow-hidden border-b border-white/10 bg-[#0b0718] px-4 py-16 sm:py-24">
+        <section id="espace-bailleur" className="relative overflow-hidden border-b border-white/10 bg-[#0b0718] px-4 py-16 sm:py-24 scroll-mt-20">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0"

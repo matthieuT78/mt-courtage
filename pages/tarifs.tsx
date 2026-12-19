@@ -114,11 +114,14 @@ export default function TarifsPage() {
     operatingSystem: "Web",
     url: pageUrl,
     description,
+    // lokt·pro retiré : pas de prix fixé (monthlyPrice: null dans
+    // lib/billingPlans.ts) — un Offer schema.org sans `price` ni
+    // `priceSpecification` est invalide pour Google (Rich Results), mieux
+    // vaut l'omettre que publier une offre incomplète.
     offers: [
       { "@type": "Offer", name: "Gratuit", price: "0", priceCurrency: "EUR", availability: "https://schema.org/InStock" },
       { "@type": "Offer", name: "lokt·one", price: "6.90", priceCurrency: "EUR", availability: "https://schema.org/InStock" },
       { "@type": "Offer", name: "lokt·plus", price: "11.90", priceCurrency: "EUR", availability: "https://schema.org/InStock" },
-      { "@type": "Offer", name: "lokt·pro", priceCurrency: "EUR", availability: "https://schema.org/PreOrder" },
     ],
   };
   const tarifsFaq = [
