@@ -106,6 +106,16 @@ export default function CGUPage() {
                   au moment de la souscription. lokt.fr peut faire évoluer ses offres, avec information préalable lorsque cela affecte un abonnement en
                   cours.
                 </p>
+                <p>
+                  lokt.fr propose un programme de{" "}
+                  <Link href="/parrainage" className="underline">
+                    parrainage
+                  </Link>{" "}
+                  : chaque utilisateur dispose d’un lien de parrainage personnel. Lorsqu’un filleul souscrit un abonnement payant via ce lien, une
+                  remise de 50 % s’applique automatiquement pendant 3 mois consécutifs à l’abonnement du parrain et à celui du filleul, sans limite
+                  sur le nombre de filleuls. lokt.fr se réserve le droit de modifier ou de mettre fin à ce programme à tout moment, sans effet
+                  rétroactif sur les remises déjà appliquées.
+                </p>
               </Section>
 
               <Section title="5. Paiement et facturation">
@@ -249,7 +259,7 @@ export default function CGUPage() {
             </div>
 
             <div className="mt-8 flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-slate-500">Dernière mise à jour : 21 octobre 2026</p>
+              <p className="text-xs text-slate-500">Dernière mise à jour : 19 décembre 2026</p>
               <Link href="/" className="text-sm font-semibold text-slate-700 underline">
                 Retour à l’accueil
               </Link>
