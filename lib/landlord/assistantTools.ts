@@ -812,7 +812,7 @@ N'invente jamais une valeur absente du document : utilise null.`,
   },
   {
     name: "compute_preavis",
-    description: "Calcule la durée légale de préavis de congé et la date de fin de préavis — même calcul que le Calculateur de préavis de la Boîte à outils. Si lease_id est fourni, résout automatiquement le type de bail (vide/meublé) depuis lease_kind ; sinon demande-le. Zone tendue et motif du bailleur ne sont pertinents que pour un congé bailleur sur bail vide — ne les demande pas dans les autres cas.",
+    description: "Calcule la durée légale de préavis de congé et la date de fin de préavis — même calcul que le Calculateur de préavis de la Boîte à outils. Ne couvre que les baux d'habitation (loi du 6 juillet 1989, vide ou meublé). Si lease_id est fourni, résout automatiquement le type de bail (vide/meublé) depuis lease_kind, ou renvoie une erreur explicite si le bail est professionnel/commercial/autre (régime de préavis différent, hors périmètre de cet outil) — dans ce cas, informe l'utilisateur plutôt que de deviner une durée. Zone tendue et motif du bailleur ne sont pertinents que pour un congé bailleur sur bail vide — ne les demande pas dans les autres cas.",
     input_schema: {
       type: "object",
       properties: {
@@ -831,7 +831,24 @@ N'invente jamais une valeur absente du document : utilise null.`,
       if (!bailType && args.lease_id) {
         const admin = requireAdmin();
         const { data: lease } = await admin.from("leases").select("lease_kind").eq("id", args.lease_id).eq("user_id", ctx.userId).maybeSingle();
-        if (lease) bailType = FURNISHED_LEASE_KINDS.has(String(lease.lease_kind || "")) ? "meuble" : "vide";
+        if (lease) {
+          const kind = String(lease.lease_kind || "");
+          if (FURNISHED_LEASE_KINDS.has(kind)) {
+            bailType = "meuble";
+          } else if (kind === "empty_primary") {
+            bailType = "vide";
+          } else {
+            // professional/commercial/other : hors loi du 6 juillet 1989, le régime de
+            // préavis n'est ni "vide" ni "meublé" (bail professionnel, 3-6-9 commercial,
+            // ou non déterminé) — ne jamais retomber silencieusement sur "vide" comme
+            // avant ce correctif, ça donnait une règle légale fausse pour ces baux.
+            const kindLabel =
+              kind === "professional" ? "professionnel" : kind === "commercial" ? "commercial" : "autre / non déterminé";
+            throw new Error(
+              `Ce calculateur ne s'applique qu'aux baux d'habitation (loi du 6 juillet 1989, vide ou meublé). Ce bail est de type "${kindLabel}", dont le régime de préavis est différent et n'est pas couvert par cet outil.`
+            );
+          }
+        }
       }
       if (!bailType) throw new Error("Indique le type de bail (vide ou meublé), ou un lease_id pour le résoudre automatiquement.");
 
