@@ -62,9 +62,11 @@ export default function SecuritePage() {
 
               <Section title="2. Isolation des données par utilisateur">
                 <p>
-                  Chaque bailleur n'accède qu'à ses propres données. Ce cloisonnement n'est pas qu'une règle appliquée par l'interface : il est
-                  imposé directement au niveau de la base de données via des règles d'accès (Row Level Security), de sorte qu'une requête ne
-                  peut techniquement pas retourner les biens, locataires ou documents d'un autre compte.
+                  Chaque bailleur n'accède qu'à ses propres données. Pour la lecture directe de votre tableau de bord, ce cloisonnement n'est
+                  pas qu'une règle appliquée par l'interface : il est imposé directement au niveau de la base de données via des règles
+                  d'accès (Row Level Security), de sorte qu'une requête ne peut techniquement pas retourner les biens, locataires ou documents
+                  d'un autre compte. Les actions effectuées via nos serveurs (paiements, quittances, génération de documents) sont, elles,
+                  filtrées par notre code applicatif sur cette même règle d'appartenance.
                 </p>
               </Section>
 
@@ -111,7 +113,7 @@ export default function SecuritePage() {
             </div>
 
             <div className="mt-8 flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-slate-500">Dernière mise à jour : 18 septembre 2026</p>
+              <p className="text-xs text-slate-500">Dernière mise à jour : 19 décembre 2026</p>
               <Link href="/confidentialite" className="text-sm font-semibold text-slate-700 underline">
                 Voir la politique de confidentialité (RGPD)
               </Link>
