@@ -9,7 +9,6 @@ import {
   CameraIcon,
   ChartBarIcon,
   ClockIcon,
-  DevicePhoneMobileIcon,
   DocumentArrowUpIcon,
   DocumentTextIcon,
   EnvelopeIcon,
@@ -26,7 +25,7 @@ import type { Tenant } from "../../../lib/landlord/types";
 import { supabase } from "../../../lib/supabaseClient";
 import type { Lease, Property, PropertyLot } from "../../../lib/landlord/types";
 import { isActivePropertyLike, isSelectableLeaseLike } from "../../../lib/landlord/archiveFilters";
-import { planAllowsLandlord, type Plan } from "../../../lib/permissions";
+import type { Plan } from "../../../lib/permissions";
 import { SectionSimulateursBailleur } from "./SectionSimulateursBailleur";
 import { xhrUploadDirect, xhrUploadToSignedUrl } from "../../../lib/uploadWithProgress";
 import { daysInclusive, overlapDaysInclusive } from "../../../lib/landlord/dateOverlap";
@@ -40,7 +39,7 @@ const DEFAULT_GLOBAL_METER_LABEL = "Compteur général";
 const DEFAULT_PRINCIPAL_UNIT_LABEL = "Logement principal";
 const DEFAULT_ALLOCATION_TITLE = "Répartition facture d’eau";
 
-type ToolKey = "water" | "charges" | "teom" | "regularization" | "preavis" | "simulators" | "widget_ios";
+type ToolKey = "water" | "charges" | "teom" | "regularization" | "preavis" | "simulators";
 type AllocationMethod = "all_meters" | "principal_residual";
 type WaterWizardStep = "setup" | "invoice" | "readings" | "review";
 type FinanceDirection = "in" | "out";
@@ -2075,170 +2074,6 @@ function PreavisTool({ onBack }: { onBack: () => void }) {
   );
 }
 
-type WidgetToken = { token: string; created_at: string; last_used_at: string | null };
-
-function WidgetIosTool({ plan }: { plan: Plan }) {
-  const allowed = planAllowsLandlord(plan);
-  const [loading, setLoading] = useState(true);
-  const [tokenInfo, setTokenInfo] = useState<WidgetToken | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function authHeader() {
-    const { data } = await supabase!.auth.getSession();
-    return { Authorization: `Bearer ${data.session?.access_token || ""}` };
-  }
-
-  async function loadToken() {
-    setLoading(true);
-    try {
-      const resp = await fetch("/api/widget/token", { headers: await authHeader() });
-      const json = await resp.json();
-      if (json.ok) setTokenInfo(json.token);
-    } catch {
-      // best-effort : l'utilisateur peut toujours cliquer sur "Générer"
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!allowed) {
-      setLoading(false);
-      return;
-    }
-    void loadToken();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed]);
-
-  async function generate() {
-    setBusy(true);
-    setError(null);
-    try {
-      const resp = await fetch("/api/widget/token", { method: "POST", headers: await authHeader() });
-      const json = await resp.json();
-      if (!json.ok) {
-        setError(json.error || "Erreur lors de la génération.");
-        return;
-      }
-      setTokenInfo({ token: json.token, created_at: new Date().toISOString(), last_used_at: null });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function revoke() {
-    setBusy(true);
-    setError(null);
-    try {
-      await fetch("/api/widget/token", { method: "DELETE", headers: await authHeader() });
-      setTokenInfo(null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const summaryUrl = tokenInfo && typeof window !== "undefined" ? `${window.location.origin}/api/widget/summary?token=${tokenInfo.token}` : "";
-
-  function copyUrl() {
-    if (!summaryUrl) return;
-    navigator.clipboard.writeText(summaryUrl).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }
-
-  if (!allowed) {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <p className="text-sm font-semibold text-slate-950">Widget iOS</p>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Le widget iOS (loyers validés/en attente sur l'écran d'accueil) est réservé aux abonnements <b>lokt·one</b> et{" "}
-          <b>lokt·plus</b>.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-5">
-      <ToolWorkflowNotice
-        title="Comment l'installer sur iPhone"
-        steps={[
-          "Générez votre lien personnel ci-dessous, puis copiez-le.",
-          "Ouvrez l'app Raccourcis (Shortcuts) : créez un raccourci \"Obtenir le contenu de l'URL\" avec ce lien, puis \"Récupérer la valeur du dictionnaire\" sur le champ headline.",
-          "Ajoutez un widget Raccourcis sur l'écran d'accueil et choisissez ce raccourci — il affichera l'état de vos loyers.",
-        ]}
-      />
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <p className="text-sm font-semibold text-slate-950">Lien personnel du widget</p>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          Ce lien donne un accès en lecture seule à l'état de vos loyers (aucune action possible avec) — ne le partagez pas,
-          régénérez-le si besoin.
-        </p>
-
-        {loading ? (
-          <p className="mt-4 text-sm text-slate-400">Chargement…</p>
-        ) : tokenInfo ? (
-          <div className="mt-4 space-y-3">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                readOnly
-                value={summaryUrl}
-                onFocus={(e) => e.currentTarget.select()}
-                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
-              />
-              <button
-                type="button"
-                onClick={copyUrl}
-                className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                {copied ? "Copié !" : "Copier"}
-              </button>
-            </div>
-            <p className="text-xs text-slate-400">
-              Créé le {new Date(tokenInfo.created_at).toLocaleDateString("fr-FR")}
-              {tokenInfo.last_used_at ? ` · dernier appel le ${new Date(tokenInfo.last_used_at).toLocaleString("fr-FR")}` : " · jamais utilisé"}
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={generate}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Régénérer
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={revoke}
-                className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-              >
-                Révoquer
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={generate}
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              Générer mon lien
-            </button>
-          </div>
-        )}
-        {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-      </div>
-    </div>
-  );
-}
-
 export function SectionOutils({
   userId,
   properties = [],
@@ -3304,17 +3139,6 @@ export function SectionOutils({
               icon={<ChartBarIcon className="h-6 w-6" />}
               onOpen={() => setActiveTool("simulators")}
             />
-            <ToolTile
-              title="Widget iOS"
-              eyebrow="Loyers en un coup d'œil"
-              description="Affichez l'état de vos loyers (validés/en attente) directement sur l'écran d'accueil de votre iPhone, via un raccourci iOS."
-              metric="Loyers à valider"
-              tags={["iOS Shortcuts", "Lecture seule", planAllowsLandlord(plan) ? "lokt·one / lokt·plus" : "Plan payant requis"]}
-              tone="indigo"
-              status={planAllowsLandlord(plan) ? "Nouveau" : "Payant"}
-              icon={<DevicePhoneMobileIcon className="h-6 w-6" />}
-              onOpen={() => setActiveTool("widget_ios")}
-            />
           </div>
         </section>
         {financeModal}
@@ -3392,22 +3216,6 @@ export function SectionOutils({
         <SectionSimulateursBailleur plan={plan} />
         {financeModal}
         {financeFeedback}
-      </section>
-    );
-  }
-
-  if (activeTool === "widget_ios") {
-    return (
-      <section className="space-y-5">
-        <button
-          type="button"
-          onClick={() => setActiveTool(null)}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-        >
-          <ArrowLeftIcon className="h-4 w-4" />
-          Retour aux outils
-        </button>
-        <WidgetIosTool plan={plan} />
       </section>
     );
   }
