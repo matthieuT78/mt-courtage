@@ -131,7 +131,7 @@ function ToolPickerModal({
     <div className="fixed inset-0 z-[80]">
       <button aria-label="Fermer" onClick={onClose} className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" />
       <div className="absolute left-1/2 top-1/2 w-[92vw] max-w-xl -translate-x-1/2 -translate-y-1/2">
-        <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
+        <div className="relative max-h-[85vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-xl">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 opacity-[0.06]"
