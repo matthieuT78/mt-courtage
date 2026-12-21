@@ -51,8 +51,19 @@ function FaqItem({ q, a }: { q: string; a: React.ReactNode }) {
   );
 }
 
+type TauxCreditImmobilier = {
+  description?: string;
+  donnees: Array<{ duree_ans: number; taux_moyen: number }>;
+};
+
 export default function CapaciteEmpruntPage() {
   const [user, setUser] = useState<SimpleUser | null>(null);
+  // Évite qu'une réponse FAQ affiche un taux figé qui se périme avec le
+  // marché (trouvé lors d'un audit : "en juin 2026" encore affiché en
+  // décembre, avec des chiffres au-dessus de la réalité) — on va chercher la
+  // même donnée de référence que /donnees (rafraîchie par cron), avec un
+  // texte générique non daté en repli si l'appel échoue ou n'a pas fini.
+  const [tauxCredit, setTauxCredit] = useState<TauxCreditImmobilier | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -75,6 +86,13 @@ export default function CapaciteEmpruntPage() {
         if (!isMounted) return;
         setUser(session?.user ?? null);
       }) ?? { data: { subscription: { unsubscribe: () => {} } } };
+
+    fetch("/api/donnees?section=taux_credit_immobilier")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data?.donnees) setTauxCredit(data);
+      })
+      .catch(() => {});
 
     return () => {
       isMounted = false;
@@ -99,6 +117,19 @@ export default function CapaciteEmpruntPage() {
 
   // OG image (non transparent)
   const ogImage = `${siteUrl}/lokt-logo.jpg`;
+
+  const tauxCreditAnswer = useMemo(() => {
+    const parFormatter = (duree: number) => tauxCredit?.donnees.find((d) => d.duree_ans === duree)?.taux_moyen;
+    const t15 = parFormatter(15);
+    const t20 = parFormatter(20);
+    const t25 = parFormatter(25);
+    if (t15 == null || t20 == null || t25 == null) {
+      return "Les taux moyens évoluent régulièrement (hors assurance emprunteur) : consultez notre page de données de référence, mise à jour en continu, pour les valeurs actuelles par durée. Source : Observatoire Crédit Logement/CSA.";
+    }
+    const fmt = (v: number) => v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const periode = tauxCredit?.description?.match(/T[1-4]\s+\d{4}/)?.[0] || "";
+    return `${periode ? `À titre indicatif (${periode})` : "À titre indicatif"}, les taux moyens constatés sont d'environ ${fmt(t15)} % sur 15 ans, ${fmt(t20)} % sur 20 ans et ${fmt(t25)} % sur 25 ans (hors assurance emprunteur). Ces taux varient selon le profil, le montant emprunté et l'établissement, et sont mis à jour sur notre page de données de référence. Source : Observatoire Crédit Logement/CSA.`;
+  }, [tauxCredit]);
 
   const faqData = useMemo(
     () => [
@@ -132,7 +163,7 @@ export default function CapaciteEmpruntPage() {
       },
       {
         q: "Quel taux de crédit immobilier en 2026 ?",
-        a: "En juin 2026, les taux moyens constatés sont d’environ 3,20 % sur 15 ans, 3,40 % sur 20 ans et 3,60 % sur 25 ans (hors assurance emprunteur). Ces taux varient selon le profil, le montant emprunté et l’établissement. Source : Observatoire Crédit Logement/CSA.",
+        a: tauxCreditAnswer,
       },
       {
         q: "Comment calculer son taux d’endettement ?",
@@ -143,7 +174,7 @@ export default function CapaciteEmpruntPage() {
         a: "Oui. lokt.fr propose un outil de gestion locative gratuit pour les bailleurs particuliers : baux PDF, quittances automatiques, suivi des loyers, révision IRL, états des lieux et alertes. Sans agence, sans abonnement pour un bien actif.",
       },
     ],
-    []
+    [tauxCreditAnswer]
   );
 
   // ✅ mêmes “modifs SEO” que /pret-relais :
