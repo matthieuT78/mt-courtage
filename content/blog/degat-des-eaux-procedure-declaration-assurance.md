@@ -71,7 +71,7 @@ Selon le montant estimé des dommages, l'assureur peut missionner un expert pour
 **Les documents à préparer avant le passage de l'expert** :
 - les photos et vidéos prises immédiatement après la découverte du sinistre ;
 - les factures d'achat du mobilier ou des équipements endommagés, si disponibles ;
-- au moins un devis de réparation, idéalement deux pour comparaison ;
+- au moins un [devis travaux gratuit](https://deevis.fr), idéalement deux pour comparaison ;
 - l'état des lieux d'entrée du locataire, pour distinguer les dommages liés au sinistre de l'état préexistant du logement.
 
 ---
