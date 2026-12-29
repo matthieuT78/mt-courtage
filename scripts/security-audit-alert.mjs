@@ -39,11 +39,10 @@ const SEVERITY_WEIGHT = { critical: 4, high: 3, moderate: 2, low: 1, info: 0 };
 
 // Avis d'advisory qui ne concernent PAS ce déploiement précis — vérifié
 // contre le code (pas de dossier app/, pas de middleware.ts, pas d'i18n,
-// pas de remotePatterns configuré) ou une déclaration officielle Vercel,
-// pas une supposition. Un avis qui ne matche aucune règle ici reste
-// affiché par défaut (mieux vaut un faux positif visible qu'un vrai négatif
-// silencieux) — cf. le cas de la RCE SVG/librsvg (CVE-2026-96889) : aucune
-// déclaration Vercel équivalente trouvée, donc gardée malgré l'incertitude.
+// pas de remotePatterns configuré, pas de images.dangerouslyAllowSVG) ou une
+// déclaration officielle Vercel, pas une supposition. Un avis qui ne matche
+// aucune règle ici reste affiché par défaut (mieux vaut un faux positif
+// visible qu'un vrai négatif silencieux).
 const NOT_APPLICABLE = [
   {
     match: (v, a) => v.name === "next" && /windows-hosted/i.test(a.title),
@@ -52,6 +51,15 @@ const NOT_APPLICABLE = [
   {
     match: (v, a) => v.name === "next" && /\bAVIF\b/i.test(a.title),
     reason: "Vercel a désactivé l'optimisation AVIF sur son infra managée (même source officielle)",
+  },
+  {
+    // RCE SVG/librsvg (GHSA-2464-fhr4-w9xw, ex-CVE-2026-96889) : n'est
+    // exploitable que si images.dangerouslyAllowSVG est activé dans
+    // next.config.js — vérifié absent (donc false par défaut) au moment de
+    // cette règle. Si ce flag est un jour ajouté au config, cette exclusion
+    // devient fausse et doit être retirée.
+    match: (v, a) => v.name === "next" && /\bSVG\b/i.test(a.title),
+    reason: "RCE via fichiers SVG — requiert images.dangerouslyAllowSVG activé, absent de next.config.js",
   },
   {
     match: (v, a) => v.name === "next" && /Server Component|Server Action|Server Function|App Router|Cache Component|use cache/i.test(a.title),
