@@ -317,9 +317,14 @@ export default function MonCompteSecuritePage() {
           </div>
 
           {/* Emails */}
-          <div className="rounded-3xl border border-slate-200 bg-white px-6 py-6 shadow-sm sm:px-8">
+          <div id="emails" className="scroll-mt-20 rounded-3xl border border-slate-200 bg-white px-6 py-6 shadow-sm sm:px-8">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400 mb-5">Emails lokt.fr</p>
 
+            {router.query.unsubscribed === "1" && (
+              <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                Vous ne recevrez plus la newsletter lokt.fr. Le reste de votre compte reste inchangé.
+              </div>
+            )}
             {prefsError && (
               <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{prefsError}</div>
             )}
