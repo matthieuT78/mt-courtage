@@ -70,7 +70,15 @@ export default function SecuritePage() {
                 </p>
               </Section>
 
-              <Section title="3. Paiement">
+              <Section title="3. Protection des connexions">
+                <p>
+                  Les formulaires de connexion, d'inscription et de mot de passe oublié sont protégés par un système anti-robots (captcha),
+                  pour limiter les tentatives automatisées d'accès à un compte. Nos droits d'accès à la base de données font par ailleurs
+                  l'objet de vérifications régulières, pour nous assurer qu'aucun accès n'est ouvert plus largement que nécessaire.
+                </p>
+              </Section>
+
+              <Section title="4. Paiement">
                 <p>
                   Les paiements sont traités par <strong>Stripe</strong>, certifié PCI-DSS. lokt.fr ne stocke jamais les numéros de carte
                   bancaire : seuls des identifiants techniques Stripe (statut d'abonnement, historique de facturation) sont conservés de
@@ -78,14 +86,14 @@ export default function SecuritePage() {
                 </p>
               </Section>
 
-              <Section title="4. Sauvegardes">
+              <Section title="5. Sauvegardes">
                 <p>
                   La base de données bénéficie des mécanismes de sauvegarde de l'infrastructure Supabase. Par ailleurs, la suppression d'une
                   donnée dans votre espace (bien, locataire, document) est immédiate et définitive — voir la section suivante.
                 </p>
               </Section>
 
-              <Section title="5. Suppression de vos données">
+              <Section title="6. Suppression de vos données">
                 <p>
                   Depuis votre espace personnel, la suppression du compte efface immédiatement le profil, les biens, locataires, baux,
                   quittances, états des lieux et documents associés (base de données et fichiers stockés) — à l'exception des données de
@@ -94,14 +102,14 @@ export default function SecuritePage() {
                 </p>
               </Section>
 
-              <Section title="6. Ce que lokt.fr ne fait pas (encore)">
+              <Section title="7. Ce que lokt.fr ne fait pas (encore)">
                 <p>
                   Par souci de clarté plutôt que de survendre : lokt.fr ne propose pas aujourd'hui d'authentification à deux facteurs (2FA)
                   ni de journal d'audit consultable par l'utilisateur. Ce sont des évolutions identifiées, pas des fonctionnalités existantes.
                 </p>
               </Section>
 
-              <Section title="7. Signaler un problème de sécurité">
+              <Section title="8. Signaler un problème de sécurité">
                 <p>
                   Si vous identifiez une faille ou un comportement suspect, écrivez-nous directement à{" "}
                   <a href="mailto:contact@lokt.fr" className="underline">
@@ -113,7 +121,7 @@ export default function SecuritePage() {
             </div>
 
             <div className="mt-8 flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-slate-500">Dernière mise à jour : 19 décembre 2026</p>
+              <p className="text-xs text-slate-500">Dernière mise à jour : 29 décembre 2026</p>
               <Link href="/confidentialite" className="text-sm font-semibold text-slate-700 underline">
                 Voir la politique de confidentialité (RGPD)
               </Link>
